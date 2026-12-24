@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>IJsvonk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Stoere winterrace met veertig banen, schansen en zes sleeën.">
+<meta name="theme-color" content="#102d48">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icons/192.png">
+<link rel="apple-touch-icon" href="assets/icons/192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-munt" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="#c97a08"/><circle cx="24" cy="22" r="20" fill="#ffc531"/><circle cx="24" cy="22" r="15" fill="none" stroke="#e79a12" stroke-width="3"/><path d="M27 11 16 25h7l-2 9 11-14h-7z" fill="#fff6d8"/></symbol>
+  <symbol id="i-schild" viewBox="0 0 48 52"><path d="M24 2 45 9v17c0 12-9 20-21 24C12 46 3 38 3 26V9z" fill="#0b1f3d"/><path d="M24 8 39 13v13c0 9-6 14-15 18z" style="fill:var(--schild2)"/><path d="M24 8 9 13v13c0 9 6 14 15 18z" style="fill:var(--schild1)"/></symbol>
+  <symbol id="i-vlag" viewBox="0 0 48 48"><path d="M10 4v41" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><path d="M12 6h32l-8 10 8 10H12z" fill="#ff7a1a"/></symbol>
+  <symbol id="i-slot" viewBox="0 0 48 48"><path d="M14 22v-7a10 10 0 0 1 20 0v7" fill="none" stroke="currentColor" stroke-width="6"/><path d="M8 21h32v23H8z" fill="currentColor"/><path d="M24 29v8" stroke="#16375c" stroke-width="5" stroke-linecap="round"/></symbol>
+  <symbol id="i-pijl" viewBox="0 0 48 48"><path d="M44 17v14H25v13L4 24 25 4v13z" fill="currentColor"/></symbol>
+  <symbol id="i-spring" viewBox="0 0 48 48"><path d="M24 3 43 22H31v13H17V22H5z" fill="currentColor"/><path d="M9 43h30" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></symbol>
+  <symbol id="i-salto" viewBox="0 0 48 48"><path d="M39 30A17 17 0 1 1 38 15" fill="none" stroke="currentColor" stroke-width="7"/><path d="M46 3v20H26z" fill="currentColor"/><path d="M15 25h15" stroke="currentColor" stroke-width="6" stroke-linecap="round"/></symbol>
+  <symbol id="i-pauze" viewBox="0 0 48 48"><path d="M10 7h10v34H10zM28 7h10v34H28z" fill="currentColor"/></symbol>
+  <symbol id="i-speel" viewBox="0 0 48 48"><path d="M11 5 42 24 11 43z" fill="currentColor"/></symbol>
+  <symbol id="i-opnieuw" viewBox="0 0 48 48"><path d="M40 28A17 17 0 1 1 35 12" fill="none" stroke="currentColor" stroke-width="7"/><path d="M43 2v19H24z" fill="currentColor"/></symbol>
+  <symbol id="i-kaart" viewBox="0 0 48 48"><path d="M3 10 16 5v33L3 43zM19 5l11 5v33l-11-5zM33 10l12-5v33l-12 5z" fill="currentColor"/></symbol>
+  <symbol id="i-slee" viewBox="0 0 48 48"><path d="M4 18h30v7H4z" fill="currentColor"/><path d="M11 25v11M28 25v11M4 38h31c7 0 10-5 10-11 0-5-6-6-7-2" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/></symbol>
+  <symbol id="i-wiel" viewBox="0 0 48 48"><path d="M20 2h8l1 7 5 2 6-4 5 6-4 6 2 5 5 1v0 0l-5 6 1 6-6 5-6-3-4 2-2 5h-6l-2-6-5-2-6 3-5-6 3-6-2-5-5-1v-7l6-2 2-5-3-6 6-5 6 3 5-2z" fill="currentColor"/><circle cx="24" cy="24" r="8" fill="#16375c"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 80 96"><path d="M22 60 10 45c-6-9 5-17 12-10l6 6V15c0-12 17-12 17 0v18c14-1 26 3 26 17 0 8-3 12-5 19z" fill="#ff7a1a" stroke="#0b1f3d" stroke-width="4" stroke-linejoin="round"/><path d="M45 33v14M58 35v12" stroke="#0b1f3d" stroke-width="4" stroke-linecap="round"/><path d="M19 64h50v22H19z" fill="#f2f9ff" stroke="#0b1f3d" stroke-width="4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-draai" viewBox="0 0 120 120"><path d="M38 14h34v58H38z" fill="none" stroke="#8fc3e6" stroke-width="6" stroke-dasharray="8 7"/><path d="M12 62h70v44H12z" fill="#16375c" stroke="currentColor" stroke-width="7"/><path d="M84 28c14 4 21 14 21 28" fill="none" stroke="#ff7a1a" stroke-width="8"/><path d="M92 54h26l-13 18z" fill="#ff7a1a"/></symbol>
+</svg>
+
+<main id="vlak">
+  <canvas id="spel" aria-label="Speelveld"></canvas>
+  <div id="flits" aria-hidden="true"></div>
+
+  <div id="hud" hidden>
+    <div id="stand">
+      <div class="plaat" id="rit-munten"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><b id="rit-munten-tekst">0</b><span class="lees"> munten</span></div>
+      <div id="schilden" role="img" aria-label="3 schilden"><svg><use href="#i-schild"/></svg><svg><use href="#i-schild"/></svg><svg><use href="#i-schild"/></svg></div>
+    </div>
+    <div id="voortgang">
+      <b id="baan-naam">Baan 1</b>
+      <div id="balk" role="progressbar" aria-label="Voortgang" aria-valuemin="0" aria-valuemax="100"><i id="balk-vul"></i></div>
+      <svg id="balk-vlag" aria-hidden="true"><use href="#i-vlag"/></svg>
+    </div>
+    <button id="knop-pauze" type="button" class="knop vier" aria-label="Pauze"><svg class="pic"><use href="#i-pauze"/></svg></button>
+  </div>
+
+  <div id="sturing" hidden>
+    <button id="stuur-links" type="button" class="duim" tabindex="-1" aria-label="Naar links"><span><svg><use href="#i-pijl"/></svg></span></button>
+    <button id="stuur-rechts" type="button" class="duim" tabindex="-1" aria-label="Naar rechts"><span><svg class="om"><use href="#i-pijl"/></svg></span></button>
+    <button id="stuur-spring" type="button" class="duim" tabindex="-1" aria-label="Springen"><span><svg><use id="spring-pic" href="#i-spring"/></svg></span></button>
+  </div>
+  <div id="hint" role="status"></div>
+  <div id="roep" aria-hidden="true"></div>
+
+  <section data-scherm="start" class="scherm" hidden>
+    <button type="button" class="knop naar-kaart linksboven" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+    <svg id="boog" viewBox="-230 -230 460 460" aria-hidden="true">
+      <path class="boog-rand" d="M-181 -84A200 200 0 0 1 181 -84" pathLength="100"/><path class="boog-leeg" d="M-181 -84A200 200 0 0 1 181 -84" pathLength="100"/><path id="boog-vul" d="M-181 -84A200 200 0 0 1 181 -84" pathLength="100"/>
+    </svg>
+    <div id="uitleg"><svg id="hand" aria-hidden="true"><use href="#i-hand"/></svg><p class="plaat">Trek en laat los</p></div>
+  </section>
+
+  <section data-scherm="pauze" class="scherm dim" hidden>
+    <div class="paneel">
+      <h2>Pauze</h2>
+      <button type="button" class="knop hoofd" data-doe="verder"><svg class="pic"><use href="#i-speel"/></svg>Verder</button>
+      <div class="rij">
+        <button type="button" class="knop" data-doe="opnieuw"><svg class="pic"><use href="#i-opnieuw"/></svg>Opnieuw</button>
+        <button type="button" class="knop" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+      </div>
+    </div>
+  </section>
+
+  <section data-scherm="winst" class="scherm boven" hidden>
+    <div class="paneel">
+      <h2>Gehaald!</h2>
+      <p class="munten"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><span id="winst-rit"></span><b id="winst-erbij" class="erbij"></b></p>
+      <button type="button" class="knop hoofd" data-doe="volgende"><svg class="pic"><use href="#i-speel"/></svg>Verder</button>
+      <div class="rij">
+        <button type="button" class="knop" data-doe="opnieuw"><svg class="pic"><use href="#i-opnieuw"/></svg>Nog eens</button>
+        <button type="button" class="knop" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+      </div>
+    </div>
+  </section>
+
+  <section data-scherm="verlies" class="scherm boven" hidden>
+    <div class="paneel">
+      <h2>Bijna!</h2>
+      <div class="afstand" aria-hidden="true"><i id="verlies-vul"></i><svg id="verlies-slee"><use href="#i-slee"/></svg><svg class="eind"><use href="#i-vlag"/></svg></div>
+      <p id="verlies-tekst"></p>
+      <div class="rij">
+        <button type="button" class="knop hoofd" data-doe="opnieuw"><svg class="pic"><use href="#i-opnieuw"/></svg>Opnieuw</button>
+        <button type="button" class="knop" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+      </div>
+    </div>
+  </section>
+
+  <section data-scherm="feest" class="scherm boven" hidden>
+    <canvas id="vuurwerk" aria-hidden="true"></canvas>
+    <div class="paneel los">
+      <h1>Kampioen!</h1>
+      <p>Alle 40 banen gehaald</p>
+      <p class="munten"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><span id="feest-munten"></span><b id="feest-erbij" class="erbij"></b></p>
+      <button type="button" class="knop hoofd" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+    </div>
+  </section>
+
+  <section data-scherm="kaart" class="scherm" hidden>
+    <div class="plaat linksboven"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><b class="saldo">0</b><span class="lees"> munten gespaard</span></div>
+    <header class="kop"><h2 id="gebied-naam"></h2><div id="stippen" aria-hidden="true"></div></header>
+    <button type="button" class="knop vier rechtsboven" data-doe="instellingen" aria-label="Instellingen"><svg class="pic"><use href="#i-wiel"/></svg></button>
+    <button type="button" class="knop vier zij links" id="gebied-terug" aria-label="Vorig gebied"><svg class="pic"><use href="#i-pijl"/></svg></button>
+    <div id="vlaggen"></div>
+    <button type="button" class="knop vier zij rechts" id="gebied-verder" aria-label="Volgend gebied"><svg class="pic om"><use href="#i-pijl"/></svg></button>
+    <button type="button" class="knop linksonder" data-doe="winkel"><svg class="pic"><use href="#i-slee"/></svg>Winkel</button>
+    <button type="button" class="knop hoofd rechtsonder" id="kaart-speel" data-doe="speel"><svg class="pic"><use href="#i-speel"/></svg><span></span></button>
+  </section>
+
+  <section data-scherm="winkel" class="scherm" hidden>
+    <button type="button" class="knop linksboven" data-doe="kaart"><svg class="pic"><use href="#i-pijl"/></svg>Terug</button>
+    <header class="kop"><h2 id="slee-naam"></h2></header>
+    <div class="plaat rechtsboven"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><b class="saldo">0</b><span class="lees"> munten gespaard</span></div>
+    <button type="button" class="knop vier zij links" id="slee-terug" aria-label="Vorige slee"><svg class="pic"><use href="#i-pijl"/></svg></button>
+    <button type="button" class="knop vier zij rechts" id="slee-verder" aria-label="Volgende slee"><svg class="pic om"><use href="#i-pijl"/></svg></button>
+    <div id="kassa"><div class="plaat" id="slee-prijs"></div><button type="button" class="knop hoofd" id="slee-knop"></button></div>
+  </section>
+
+  <section data-scherm="instellingen" class="scherm dim" hidden>
+    <div class="paneel">
+      <h2>Instellingen</h2>
+      <button type="button" class="knop schakel" id="inst-geluid" role="switch">Geluid<b></b></button>
+      <button type="button" class="knop schakel" id="inst-rustig" role="switch">Rustig beeld<b></b></button>
+      <button type="button" class="knop" id="knop-versie" data-doe="nieuweVersie" hidden>Nieuwe versie laden</button>
+      <button type="button" class="knop hoofd" data-doe="kaart">Klaar</button>
+      <p class="klein" id="versie"></p>
+    </div>
+  </section>
+
+  <div id="melding" role="alert"></div>
+</main>
+
+<div id="draai" hidden><svg aria-hidden="true"><use href="#i-draai"/></svg><p>Draai je scherm</p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

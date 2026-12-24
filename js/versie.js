@@ -1,0 +1,1 @@
+export const VERSIE = '1.0.0';

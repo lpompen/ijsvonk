@@ -22,6 +22,9 @@ export const I = Object.freeze({
   blokBreedte: 1.0,
   wagenBreedte: 1.0,
   uitslagStappen: 60,
+  turboStappen: 96, // 1,6 s
+  turboExtra: 0.45, // 45% sneller
+  turboBreedte: 1.4, // m naast het midden van de strook
 });
 
 export const basis = (g) => I.basisSnelheid + I.snelheidPerGebied * g;

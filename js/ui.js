@@ -109,6 +109,7 @@ export function maakUi(acties) {
     event(e, s) {
       if (e.type === 'munt' || e.type === 'salto') beweeg(el('rit-munten'), [{ transform: 'scale(1.35)', background: '#ff7a1a' }, { transform: 'none' }], 350);
       if (e.type === 'salto') roep('Salto!');
+      if (e.type === 'turbo') roep('Turbo!');
       if (e.type === 'wiebel') roep('Net te laat!');
       if (e.type === 'schade') {
         beweeg(el('flits'), [{ opacity: rustig ? .35 : .8 }, { opacity: 0 }], 450);

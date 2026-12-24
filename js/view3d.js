@@ -3,6 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import { I } from './config.js';
 import { levelVoor, wagenX } from './levels.js';
 import { nieuweCamera, stapCamera } from './camera.js';
+import { middellijn } from './baan.js';
 import { SLEEEN } from './winkel.js';
 import { Bouwer, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, rooster, ruis, staaf } from './decor.js';
 import { maakRijder, maakSlee } from './slee.js';
@@ -240,6 +241,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     else if (type === 'schansvlucht') { hurk = 0.9; spuit(z - 0.6, x, 0, 16, 2, v * 0.4); }
     else if (type === 'saltostart') saltoHoek = 0.001;
     else if (type === 'salto') { armen = 1; barst(z + 1.5, x, 2.5, 14, 2.6, GOUD, MUNT, 0.16, 0.6); }
+    else if (type === 'turbo') { hurk = 1; spuit(z, x, 0, 30, 3, v * 0.3); barst(z, x, 0.4, 16, 3, GOUD, MUNT, 0.16, 0.6); }
     else if (type === 'wiebel') wiebel = 1;
     else if (type === 'munt') barst(z, x, 1, 12, 2.6, GOUD, MUNT, 0.16, 0.6);
     else if (type === 'schade') {
@@ -297,7 +299,8 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     const lucht1 = !!s.lucht, val = valT >= 0;
     vaart += ((inRit && !s.einde ? 1 : inRit ? 0.3 : 0) - vaart) * demp(0.3);
     if (dt > 0) {
-      hang += (klem(vx / 10, -1, 1) * 0.244 - hang) * demp(0.07); gier += (klem(vx / 10, -1, 1) * 0.2 - gier) * demp(0.06);
+      const bocht = lucht1 ? 0 : klem(middellijn(level, max(0, s.z), LIJN).kromming * s.v * s.v * 0.045, -0.2, 0.2);   // in de bocht hangen
+      hang += (klem(klem(vx / 10, -1, 1) * 0.244 + bocht, -0.32, 0.32) - hang) * demp(0.07); gier += (klem(vx / 10, -1, 1) * 0.2 - gier) * demp(0.06);
       const helt = lucht1 || s.h > 0.01 ? klem(Math.atan2(vh, max(6, s.v || 10)), -0.42, 0.42) * (lucht1 ? 0.75 : 1) : 0; stamp += (helt - stamp) * demp(0.06);
       const k = 1 / 0.18; veerV += (-veer * (k * k * 9) - veerV * k * 3.4) * min(dt, 0.02); veer = klem(veer + veerV * min(dt, 0.02), -0.14, 0.08);
       hurk += ((lucht1 ? 0.25 : 0) - hurk) * demp(0.13); wiebel *= exp(-dt * 3.2); onrust += ((val ? 1 : wiebel) - onrust) * demp(0.1);
@@ -348,6 +351,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     }
     oudeX = s.x; oudeH = s.h;
   }
+  const LIJN = {};
   const POSE = { hang: 0, hurk: 0, armen: 0, terug: 0, sta: 0, tijd: 0, onrust: 0, kijk: 0, vaart: 0 };
 
   function teken(state, dt, opt = {}) {
@@ -400,7 +404,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       zon.target.position.copy(v2); zon.position.copy(v2).addScaledVector(zonR, 55);
     } else { zon.target.position.set(0, 0, 0); zon.position.copy(zonR); }
     vlokken.material.uniforms.uT.value = tijd; vlokken.material.uniforms.uCam.value.copy(camera.position);
-    const snel = spel && !rustig && state.status === 'rijdt' ? klem((state.v - 9) / 9) * 0.75 + (state.lucht?.soort === 'schans' ? 0.35 : 0) : 0; strepen.visible = snel > 0.02; strepen.material.uniforms.uT.value = tijd; strepen.material.uniforms.uS.value = snel;
+    const snel = spel && !rustig && state.status === 'rijdt' ? klem((state.v - 9) / 9) * 0.75 + (state.lucht?.soort === 'schans' ? 0.35 : 0) + (state.turbo ? 0.5 : 0) : 0; strepen.visible = snel > 0.02; strepen.material.uniforms.uT.value = tijd; strepen.material.uniforms.uS.value = snel;
     renderer.render(scene, camera);
   }
   const popM = new THREE.Matrix4(), popBron = new THREE.Matrix4();

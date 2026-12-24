@@ -10,8 +10,9 @@ const BUFFER = Math.round(0.15 / TIK); // springdruk vlak voor de landing wordt 
 export function nieuweRit(level) {
   return {
     level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0,
-    schilden: I.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), einde: null,
+    schilden: I.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
     // intern
+    vast: 0, weg: 0, turbosGehad: new Set(),
     wissel: null, stuurWacht: 0, sprongWacht: false, saltoWacht: false, saltoGehad: false, uit: 0,
   };
 }
@@ -109,6 +110,19 @@ function beweeg(s, meld) {
   }
 }
 
+// Factor op de snelheid: vlot erin (8 stappen), rustig eruit (30 stappen).
+function versnelling(s) {
+  let f = 1;
+  if (s.turbo) {
+    const n = ++s.turbo.n;
+    s.turbo.u = n / I.turboStappen;
+    f += I.turboExtra * Math.min(1, n / 8, (I.turboStappen - n) / 30);
+    if (n >= I.turboStappen) s.turbo = null;
+  }
+  s.v = s.vast * f;
+  return f;
+}
+
 // Muteert state, geeft de events van deze stap. invoer = {start: null|k, links, rechts, spring} (nieuwe drukken).
 export function stapTik(state, invoer = {}) {
   const s = state;
@@ -123,7 +137,7 @@ export function stapTik(state, invoer = {}) {
   if (s.status === 'start') {
     if (invoer.start == null) return events;
     const k = Math.min(1, Math.max(I.trekMin / I.trekVol, invoer.start));
-    s.v = s.level.b * (0.8 + 0.2 * k);
+    s.v = s.vast = s.level.b * (0.8 + 0.2 * k);
     s.status = 'rijdt';
     meld('vertrek');
     return events;
@@ -144,12 +158,23 @@ export function stapTik(state, invoer = {}) {
   const oudZ = s.z;
   const oudX = s.x;
   const oudH = s.h;
-  s.z = s.status === 'rijdt' ? s.v * s.t : s.z + s.v * TIK * (1 - s.uit / I.uitslagStappen);
+  if (s.status === 'rijdt') {
+    s.weg += versnelling(s); // in stappen op gewone snelheid
+    s.z = s.vast * s.weg * TIK;
+  } else s.z += s.v * TIK * (1 - s.uit / I.uitslagStappen);
   beweeg(s, meld);
 
   if (s.status === 'uitglijden') {
     if (++s.uit >= I.uitslagStappen) s.status = s.einde;
     return events;
+  }
+
+  for (const t of s.level.turbos) {
+    if (t.z <= oudZ || t.z > s.z || s.turbosGehad.has(t.id)) continue;
+    s.turbosGehad.add(t.id);
+    if (s.h > 0.3 || Math.abs(s.x - t.lijn * I.lijn) > I.turboBreedte) continue;
+    s.turbo = { n: 0, u: 0 };
+    meld('turbo', t.id);
   }
 
   // 3 + 4: wagens en gekruiste objecten in z-volgorde

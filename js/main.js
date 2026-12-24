@@ -10,7 +10,7 @@ import { SLEEEN, koop, kies } from './winkel.js';
 import * as audio from './audio.js';
 
 const DEV = new URLSearchParams(location.search).has('dev');
-const GELUID = { vertrek: 'vertrek', sprong: 'afzet', schansvlucht: 'afzet', landing: 'landing', munt: 'munt', saltostart: 'salto', salto: 'munt', schade: 'schade', verlies: 'verlies', winst: 'finish' };
+const GELUID = { vertrek: 'vertrek', sprong: 'afzet', schansvlucht: 'afzet', landing: 'landing', munt: 'munt', saltostart: 'salto', salto: 'munt', turbo: 'turbo', schade: 'schade', verlies: 'verlies', winst: 'finish' };
 const minderBeweging = matchMedia('(prefers-reduced-motion: reduce)');
 
 let data = laad();
@@ -115,7 +115,8 @@ function toonHint(s) {
 // Foutloze speler voor ?dev.
 function bot(s) {
   const o = volgend(s), stuur = s.level.objecten.find(p => !s.verwerkt.has(p.id) && (p.soort === 'blok' || p.soort === 'wagen'));
-  const kant = stuur && !s.wissel ? veiligeLijn(stuur, s.lijnDoel) - s.lijnDoel : 0;
+  const turbo = s.level.turbos.find(t => t.z > s.z), eerstTurbo = turbo && !(o && o.z < turbo.z);
+  const kant = s.wissel ? 0 : eerstTurbo ? turbo.lijn - s.lijnDoel : stuur ? veiligeLijn(stuur, s.lijnDoel) - s.lijnDoel : 0;
   const spring = s.lucht?.soort === 'schans' ? !s.saltoGehad : o?.soort === 'balk' && !s.lucht && (o.z - s.z) / s.v <= 0.5;
   return { start: s.status === 'start' ? 1 : null, links: kant < 0, rechts: kant > 0, spring };
 }

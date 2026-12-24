@@ -102,8 +102,26 @@ function maakBaan(n) {
     return o;
   });
 
-  const lengte = b * (t + (rij.at(-1) === 'schans' ? 3.5 : 3));
-  return { n, g, r, b, lengte, objecten, munten: B + S };
+  const level = { n, g, r, b, lengte: b * (t + (rij.at(-1) === 'schans' ? 3.5 : 3)), objecten, turbos: [], munten: B + S };
+  zetTurbos(level);
+  return level;
+}
+
+// Versnellingsstroken op één lijn: altijd een eindsprint, vanaf baan 9 en 17 ook onderweg. Daarna schuift de rest op,
+// zodat er na de versnelling minstens een seconde op gewone snelheid overblijft vóór het volgende object.
+function zetTurbos(level) {
+  const { n, b, objecten, turbos } = level, rnd = mulberry32(5000 + n * 77);
+  const plekken = new Set([objecten.length]), aantal = 1 + Math.min(2, Math.floor((n - 1) / 8));
+  while (plekken.size < aantal) plekken.add(1 + Math.floor(rnd() * (objecten.length - 1)));
+  for (const i of [...plekken].sort((a, c) => a - c)) {
+    const vorige = objecten[i - 1], z = vorige.z + b * (vorige.soort === 'schans' ? 2.5 : 1.2), eind = i === objecten.length;
+    const nodig = z + b * (eind ? 2.4 : 3.2) - (eind ? level.lengte : objecten[i].z);
+    if (nodig > 0) {
+      for (const o of objecten.slice(i)) o.z += nodig;
+      level.lengte += nodig;
+    }
+    turbos.push({ id: turbos.length + 1, z, lijn: n === 1 ? 0 : Math.floor(rnd() * 3) - 1 });
+  }
 }
 
 export const LEVELS = Array.from({ length: 40 }, (_, i) => maakBaan(i + 1));

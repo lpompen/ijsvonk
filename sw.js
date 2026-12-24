@@ -1,4 +1,4 @@
-const CACHE = 'ijsvonk-1.0.0';
+const CACHE = 'ijsvonk-1.1.0';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
   ...['config', 'levels', 'sim', 'baan', 'camera', 'invoer', 'main', 'ui', 'view3d', 'slee', 'decor', 'winkel', 'opslag', 'synth', 'audio', 'versie'].map(n => `./js/${n}.js`),

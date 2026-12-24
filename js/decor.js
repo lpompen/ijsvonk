@@ -1,7 +1,7 @@
 // Bouwstenen en omgeving van IJsvonk: texturen, materialen, terrein, lucht, herkenningspunten en hindernissen.
 // Alles wordt in code gemaakt. Alleen beeld: geen spelregels.
 import * as THREE from './vendor/three.module.js';
-import { naarWereld } from './baan.js';
+import { kanteling, naarWereld, zijwaarts } from './baan.js';
 import { I } from './config.js';
 
 const { sin, cos, PI, abs, min, max, floor, hypot, round, sign } = Math;
@@ -546,19 +546,22 @@ export class Strooi {
 
 // ---------------------------------------------------------------- pad: vlotte opzoektabel voor de baanvorm
 export function maakPad(level) {
-  const Z0 = -60, n = Math.ceil(level.lengte + 330 - Z0), P = new Float32Array(n * 5), w = {};
-  for (let i = 0; i < n; i++) { naarWereld(level, Z0 + i, 0, 0, w); P.set([w.x, w.y, w.z, cos(w.hoek), sin(w.hoek)], i * 5); }
+  const Z0 = -60, n = Math.ceil(level.lengte + 330 - Z0), P = new Float32Array(n * 6), w = {};
+  for (let i = 0; i < n; i++) { naarWereld(level, Z0 + i, 0, 0, w); P.set([w.x, w.y, w.z, cos(w.hoek), sin(w.hoek), w.kromming], i * 6); }
   const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), o = new THREE.Vector3();
   const pad = {
     punt(z, x, h, uit) {
-      const s = klem(z - Z0, 0, n - 1.001), i = floor(s) * 5, t = s - floor(s);
-      const c = mix(P[i + 3], P[i + 8], t), q = mix(P[i + 4], P[i + 9], t);
-      return uit.set(mix(P[i], P[i + 5], t) + c * x, mix(P[i + 1], P[i + 6], t) + h, mix(P[i + 2], P[i + 7], t) + q * x);
+      const s = klem(z - Z0, 0, n - 1.001), i = floor(s) * 6, t = s - floor(s);
+      const c = mix(P[i + 3], P[i + 9], t), q = mix(P[i + 4], P[i + 10], t), kr = mix(P[i + 5], P[i + 11], t);
+      h += kanteling(kr, x); x = zijwaarts(kr, x);
+      return uit.set(mix(P[i], P[i + 6], t) + c * x, mix(P[i + 1], P[i + 7], t) + h, mix(P[i + 2], P[i + 8], t) + q * x);
     },
     // Stand van een voorwerp op de baan: rechts = +x, omhoog = +y, vooruit = -z; vlak = zonder helling.
     matrix(z, x, h, uit, vlak = false) {
       pad.punt(z - 0.6, x, 0, o); pad.punt(z + 0.6, x, 0, f).sub(o); if (vlak) f.y = 0; f.normalize();
-      r.set(-f.z, 0, f.x).normalize(); u.crossVectors(r, f);
+      r.set(-f.z, 0, f.x).normalize();
+      if (!vlak) { pad.punt(z, x - 0.5, 0, o); pad.punt(z, x + 0.5, 0, r).sub(o); r.addScaledVector(f, -r.dot(f)).normalize(); }   // mee met de schuine bocht
+      u.crossVectors(r, f);
       pad.punt(z, x, h, o);
       return uit.makeBasis(r, u, f.negate()).setPosition(o);
     },
@@ -785,7 +788,7 @@ export function maakBergen(gebied) {
   const laag = (R, diep, hoog, w, f, na, nr) => {
     const b0 = pos.length / 3;
     for (let r = 0; r <= nr; r++) for (let a = 0; a <= na; a++) {
-      const t = r / nr, az = mix(-1.35, 1.35, a / na), q = az * f;
+      const t = r / nr, az = mix(-1.8, 1.8, a / na), q = az * f;
       const dal = gebied === 2 ? 0.35 + 0.65 * glad(0.03, 0.4, abs(az)) : 0.6 + 0.4 * glad(0, 0.5, abs(az + 0.08));
       const top = (0.22 + 0.62 * kam(q + zd, 1.5 + zd, 2) + 0.4 * kam(q * 2.7 + zd, 4.5, 4)) * dal;
       const lok = kam(q * 2.1 + zd, t * 1.5 + zd, 4);
@@ -945,6 +948,13 @@ const G = {
     return b.klaar();
   },
   // Schans: houten bak met sneeuwbaan, oranje pijlen, 5 m aanloop tot 1,2 m hoog. Oorsprong = de lip op pistehoogte.
+  turbo: () => {                      // lichtgevende versnellingsstrook, drie pijlpunten vooruit
+    const b = new Bouwer();
+    b.voeg(blok(2.6, 0.06, 6.4, 0.02, 1), { pos: [0, 0, 0], kleur: '#101c3c', ruw: 0.35, metaal: 0.3 });
+    for (const k of [-1, 1]) b.voeg(blok(0.14, 0.16, 6.5, 0.04, 1), { pos: [k * 1.34, 0.04, 0], kleur: '#ffc814', ruw: 0.4, gloei: 0.8 });
+    for (let i = 0; i < 4; i++) for (const k of [-1, 1]) b.voeg(blok(1.28, 0.05, 0.46, 0.015, 1), { pos: [k * 0.47, 0.045, 2.2 - i * 1.5], rot: [0, k * -0.7, 0], kleur: '#ffd21a', ruw: 0.4, gloei: 1 });
+    return b.klaar();
+  },
   schans: () => {
     const b = new Bouwer(), L = I.schansAanloop, top = I.schansLip, w = 4.5;
     b.voeg(rooster(10, 12, (u, v) => { const x = mix(-w, w, v); return [x, top * u + (abs(x) > w - 0.01 ? -0.03 : 0.012), L * (1 - u)]; }, { om: true }), { cel: 'schans', ruw: 0.7, gloei: 0.05 });
@@ -1136,22 +1146,24 @@ export function maakWereld(level) {
   groep.add(terrein);
 
   // hindernissen; de volgorde in items is gelijk aan die in objecten (oplopend in z)
-  const obj = s => level.objecten.filter(o => o.soort === s), dingen = { schaduw: 42, ontvang: true, ver: 230 };
+  const obj = s => level.objecten.filter(o => o.soort === s), dingen = { schaduw: 42, ontvang: true, ver: 230 }, voorbij = { ...dingen, achter: 4 };   // weg voordat de camera (7 m achter) erin zit
   const balken = obj('balk'), wagens = obj('wagen'), blokken = obj('blok').flatMap(o => o.lijnen.map(l => ({ o, l })));
   const lagen = {
     balk: strooien(vorm('balk'), mat.ding, balken.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), dingen),
     blok: strooien(vorm('ijsblok'), mat.ijs, blokken.map(({ o, l }) => ({ ...zet(o.z, l * I.lijn, 0, { vlak: false, rot: (l + o.id) % 2 ? 0 : 0.12 }), id: o.id })), dingen),
-    wagen: strooien(vorm('wagen'), mat.ding, wagens.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), dingen),
-    wiel: strooien(vorm('wiel'), mat.ding, wagens.flatMap(o => [0, 1, 2, 3].map(w => ({ ...zet(o.z, 0, 0, { vlak: false }), w }))), { ...dingen, schaduw: 25 }),
+    wagen: strooien(vorm('wagen'), mat.ding, wagens.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), voorbij),
+    wiel: strooien(vorm('wiel'), mat.ding, wagens.flatMap(o => [0, 1, 2, 3].map(w => ({ ...zet(o.z, 0, 0, { vlak: false }), w }))), { ...voorbij, schaduw: 25 }),
   };
   strooien(vorm('balkpaal'), mat.ding, balken.map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
   strooien(vorm('rails'), mat.ding, wagens.map(o => zet(o.z, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
+  strooien(vorm('turbo'), mat.ding, level.turbos.map(o => zet(o.z, o.lijn * I.lijn, 0.03, { vlak: false })), { ...dingen, schaduw: 0 });
+  for (const o of level.turbos) for (const k of [-1, 1]) lamp(o.z - 1.5, o.lijn * I.lijn + k * 1.35, 0.4, '#ffd21a', 1.6);
   strooien(vorm('schans'), mat.ding, obj('schans').map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
   const stuur = level.objecten.filter(o => o.soort === 'blok' || o.soort === 'wagen');
   strooien(vorm('portaal'), mat.ding, stuur.map(o => zet(o.z - 1.5, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
   const vrij = o => (o.soort === 'wagen' ? [o.s] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
-  strooien(vorm('bordPijl'), mat.ding, stuur.flatMap(o => vrij(o).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), dingen);
-  strooien(vorm('bordKruis'), mat.ding, stuur.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), dingen);
+  strooien(vorm('bordPijl'), mat.ding, stuur.flatMap(o => vrij(o).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
+  strooien(vorm('bordKruis'), mat.ding, stuur.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
   for (const o of balken) for (const k of [-1, 1]) lamp(o.z, k * 4.82, 1.18, '#ff8a2a', 0.8);
 
   // start, finish, publiek, vlaggen

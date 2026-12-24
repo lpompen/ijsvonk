@@ -4,6 +4,7 @@ import { I } from './config.js';
 import { levelVoor, wagenX } from './levels.js';
 import { nieuweCamera, stapCamera } from './camera.js';
 import { middellijn } from './baan.js';
+import { DIEREN } from './dieren.js';
 import { SLEEEN } from './winkel.js';
 import { Bouwer, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, rooster, ruis, staaf } from './decor.js';
 import { maakRijder, maakSlee } from './slee.js';
@@ -241,7 +242,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
   function event(e) {
     if (!w) return;
     const { type, z, x } = e, v = level.b;
-    if (type === 'vertrek') { koordT = 0; startOff = terug * TREK; terug = 0; spuit(-0.8, 0, 0, 26, 2.6, 2); veerV = -2; }
+    if (type === 'vertrek') { koordT = 0; startOff = terug * TREK; terug = 0; hurk = 1; for (const k of [-1, 0, 1]) spuit(-0.8, k * 0.5, k, 30, 4.5, v * 0.5); barst(0.6, 0, 0.6, 18, 5, IJS, SPLINTER, 0.2, 0.7); veerV = -3; }
     else if (type === 'stuur') hurk = max(hurk, 0.3);
     else if (type === 'sprong') { hurk = 1; spuit(z, x, 0, 12, 1.6, v * 0.5); }
     else if (type === 'landing') { veer = -0.1; veerV = -1.6; hurk = 1; spuit(z, x, 0, 54, 3, v * 0.8); }
@@ -254,7 +255,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     else if (type === 'schade') {
       if (e.id !== undefined) geraakt.set(e.id, 0);
       wiebel = 1; const o = level.objecten.find(q => q.id === e.id);
-      barst(z, x, 0.6, o?.soort === 'blok' ? 46 : 26, 4.2, IJS, SPLINTER, 0.24, 0.75); spuit(z, x, 0, 14, 2.6, v * 0.5);
+      barst(z, x, 0.6, o?.soort === 'blok' ? 46 : o?.dier ? 6 : 26, 4.2, IJS, SPLINTER, 0.24, 0.75); spuit(z, x, 0, 14, 2.6, v * 0.5);
     } else if (type === 'winst') { feest = true; confT = 0; }
     else if (type === 'verlies') { valT = 0; valZ = z + v * 0.46; valX = x; spuit(z, x, 0, 26, 3.4, v * 0.6); }
   }
@@ -269,6 +270,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       for (let k = 0; k < 4; k++) { m2.makeRotationZ(-x / 0.3).setPosition(k & 1 ? 0.62 : -0.62, 0.4, k & 2 ? 0.6 : -0.6); lagen.wiel.zet(i * 4 + k, m3.multiplyMatrices(m1, m2)); }
       const g = gloed.geometry.attributes, j = zwaai0 + i; v1.set(0.45, 2.85, 0.3).applyMatrix4(m1); g.position.setXYZ(j, v1.x, v1.y, v1.z); g.aM.setX(j, rustig ? 2 : 1 + 2.6 * Math.pow(max(0, sin(t * 6 + i)), 3)); g.position.needsUpdate = g.aM.needsUpdate = true;
     }
+    for (const { strooi: q, dier } of w.dieren) for (let i = max(0, q.i0 - 2); i < min(q.n, q.i1 + 2); i++) zetDier(q, i, dier, t);
     if (lagen.balk) for (let i = 0; i < balken.length; i++) {    // geraakte boom zwaait open
       const r = geraakt.get(balken[i].id); if (r === undefined && dt) continue;
       pad.matrix(balken[i].z, 0, 0, m1); if (r !== undefined) { const h = 1.35 * (1 - exp(-r * 7) * cos(r * 9)); m1.multiply(m2.makeTranslation(-4.8, 0, 0)).multiply(m2.makeRotationY(h)).multiply(m2.makeTranslation(4.8, 0, 0)); }
@@ -280,6 +282,23 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       lagen.blok.zet(i, m1);
     }
   }
+  // Dier in zijn looprichting; aan het eind van de ronde draait het via de speler om. Geraakt: het springt op en draait een rondje.
+  const mD = new THREE.Matrix4(), eD = new THREE.Euler();
+  function zetDier(q, i, dier, t) {
+    const { o, d, heup } = q.items[i], fase = 2 * PI * t / o.P, snel = sin(fase), r = geraakt.get(o.id), u = r === undefined ? 1 : min(1, r / 0.8);
+    const stap = t * (dier === 'rendier' ? 13 : dier === 'ijsbeer' ? 8 : 11) + d[1] * 2, loop = min(1, abs(snel) * 1.8);
+    let hop = 0, kantel = 0, duik = 0;
+    if (dier === 'pinguin') { kantel = sin(stap) * 0.17 * loop; hop = abs(cos(stap)) * 0.05 * loop; }
+    else if (dier === 'zeehond') { hop = abs(sin(stap * 0.5)) * 0.13 * loop; duik = cos(stap) * 0.09 * loop; }
+    else if (dier === 'rendier') { hop = abs(sin(stap)) * 0.12 * loop; duik = cos(stap) * 0.05 * loop; }
+    else hop = abs(sin(stap)) * 0.05 * loop;
+    hop += 1.7 * sin(u * PI);
+    w.pad.matrix(o.z - d[1], wagenX(o, t) + d[0], hop, m1);
+    m1.multiply(mD.makeRotationFromEuler(eD.set(duik, o.s * PI / 2 * Math.tanh(snel * 3) + 2 * PI * u, kantel, 'YXZ')));
+    m1.multiply(mD.makeScale(d[2], d[2], d[2]));
+    if (heup) m1.multiply(mD.makeTranslation(heup[0], heup[1], heup[2])).multiply(m2.makeRotationX(sin(stap + heup[3]) * (dier === 'rendier' ? 0.65 : 0.42) * loop));
+    q.zet(i, m1);
+  }
   const raakX = () => oudeX;
   const bovenKloof = z => { for (const o of level.objecten) if (o.soort === 'schans' && z > o.z && z < o.z + level.b) return true; return false; };
 
@@ -288,7 +307,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     for (const o of w.balken) if (o.z > z - 3 && a < 2) { if (a++) { s.z = o.z - 0.8 * v; s.w = o.z - 0.2 * v; } else { s.x = o.z - 0.8 * v; s.y = o.z - 0.2 * v; } }
     for (const o of w.stuur) if (o.z > z - 3 && b < 2) {
       let van = o.z - 1.7 * v; for (const q of level.objecten) if (q.z < o.z) van = max(van, q.z + (q.soort === 'schans' ? 1.75 * v : 2));   // vanaf het vorige object
-      const L = b ? U.uLijnB.value : U.uLijnA.value, vrij = o.soort === 'wagen' ? o.s : 9;
+      const L = b ? U.uLijnB.value : U.uLijnA.value, vrij = o.s || 9;
       L.set(vrij === 9 ? +!o.lijnen.includes(-1) : +(vrij === -1), vrij === 9 ? +!o.lijnen.includes(0) : 0, vrij === 9 ? +!o.lijnen.includes(1) : +(vrij === 1));
       if (b++) { p.z = van; p.w = o.z - 2; } else { p.x = van; p.y = o.z - 2; }
     }
@@ -306,7 +325,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     const lucht1 = !!s.lucht, val = valT >= 0;
     vaart += ((inRit && !s.einde ? 1 : inRit ? 0.3 : 0) - vaart) * demp(0.3);
     if (dt > 0) {
-      const bocht = lucht1 ? 0 : klem(middellijn(level, max(0, s.z), LIJN).kromming * s.v * s.v * 0.045, -0.2, 0.2);   // in de bocht hangen
+      const bocht = lucht1 ? 0 : klem(middellijn(level, max(0, s.z), LIJN).kromming * s.v * s.v * 0.025, -0.2, 0.2);   // in de bocht hangen
       hang += (klem(klem(vx / 10, -1, 1) * 0.244 + bocht, -0.32, 0.32) - hang) * demp(0.07); gier += (klem(vx / 10, -1, 1) * 0.2 - gier) * demp(0.06);
       const helt = lucht1 || s.h > 0.01 ? klem(Math.atan2(vh, max(6, s.v || 10)), -0.42, 0.42) * (lucht1 ? 0.75 : 1) : 0; stamp += (helt - stamp) * demp(0.06);
       const k = 1 / 0.18; veerV += (-veer * (k * k * 9) - veerV * k * 3.4) * min(dt, 0.02); veer = klem(veer + veerV * min(dt, 0.02), -0.14, 0.08);
@@ -398,7 +417,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     werkDeeltjes(dt);
     schudHindernissen(t, dt || 1e-9);
     if (feest && w.poppen) springPoppen();
-    tekenWegwijzers(z, spel && state.v ? state.v : level.b);
+    tekenWegwijzers(z, spel && state.vast ? state.vast : level.b);
     for (const s of w.strooi) s.werk(z);
     if (w.beweeg) w.beweeg(tijd);
     for (const c of w.terrein.children) if (c.userData.z) c.visible = c.userData.z[0] < z + 215 && c.userData.z[1] > z - 14;
@@ -411,7 +430,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       zon.target.position.copy(v2); zon.position.copy(v2).addScaledVector(zonR, 55);
     } else { zon.target.position.set(0, 0, 0); zon.position.copy(zonR); }
     vlokken.material.uniforms.uT.value = tijd; vlokken.material.uniforms.uCam.value.copy(camera.position);
-    const snel = spel && !rustig && state.status === 'rijdt' ? klem((state.v - 9) / 9) * 0.75 + (state.lucht?.soort === 'schans' ? 0.35 : 0) + (state.turbo ? 0.5 : 0) : 0; strepen.visible = snel > 0.02; strepen.material.uniforms.uT.value = tijd; strepen.material.uniforms.uS.value = snel;
+    const snel = spel && !rustig && state.status === 'rijdt' ? klem((state.v - 14) / 16) + (state.lucht?.soort === 'schans' ? 0.35 : 0) + (state.turbo ? 0.3 : 0) : 0; strepen.visible = snel > 0.02; strepen.material.uniforms.uT.value = tijd; strepen.material.uniforms.uS.value = snel;
     renderer.render(scene, camera);
   }
   const popM = new THREE.Matrix4(), popBron = new THREE.Matrix4();

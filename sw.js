@@ -1,7 +1,7 @@
-const CACHE = 'ijsvonk-1.2.0';
+const CACHE = 'ijsvonk-1.3.0';
 const FILES = [
   './', './index.html', './style.css', './manifest.webmanifest',
-  ...['config', 'levels', 'sim', 'tussen', 'baan', 'camera', 'invoer', 'main', 'ui', 'view3d', 'slee', 'decor', 'winkel', 'opslag', 'synth', 'audio', 'versie'].map(n => `./js/${n}.js`),
+  ...['config', 'levels', 'sim', 'tussen', 'baan', 'camera', 'invoer', 'main', 'ui', 'view3d', 'slee', 'decor', 'dieren', 'winkel', 'opslag', 'synth', 'audio', 'versie'].map(n => `./js/${n}.js`),
   './js/vendor/three.module.js', './js/vendor/LICENSE.txt',
   './assets/icons/192.png', './assets/icons/512.png',
 ];

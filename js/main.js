@@ -109,13 +109,13 @@ function toonHint(s) {
   const o = volgend(s), tijd = o ? (o.z - s.z) / s.v : 9, { n } = s.level;
   if (s.status !== 'rijdt') return;
   if (n === 1 && s.munten === 0 && !s.lucht && o?.soort === 'balk' && tijd <= 0.8 && tijd >= 0.2) ui.hint('Spring!', 'spring');
-  else if (n === 2 && o?.soort === 'blok' && tijd <= 2 && o.lijnen.includes(s.lijnDoel)) ui.hint('Stuur!', veiligeLijn(o, s.lijnDoel) > s.lijnDoel ? 'rechts' : 'links');
-  else if (n === 3 && saltoKan(s)) ui.hint('Tik voor een salto!', 'spring');
+  else if (n <= 2 && o && tijd <= 2 && veiligeLijn(o, s.lijnDoel) !== s.lijnDoel) ui.hint('Stuur!', veiligeLijn(o, s.lijnDoel) > s.lijnDoel ? 'rechts' : 'links');
+  else if (n <= 3 && saltoKan(s)) ui.hint('Tik voor een salto!', 'spring');
   else ui.hint('');
 }
 // Foutloze speler voor ?dev.
 function bot(s) {
-  const o = volgend(s), stuur = s.level.objecten.find(p => !s.verwerkt.has(p.id) && (p.soort === 'blok' || p.soort === 'wagen'));
+  const o = volgend(s), stuur = s.level.objecten.find(p => !s.verwerkt.has(p.id) && (p.s || p.soort === 'blok'));
   const turbo = s.level.turbos.find(t => t.z > s.z), eerstTurbo = turbo && !(o && o.z < turbo.z);
   const kant = s.wissel ? 0 : eerstTurbo ? turbo.lijn - s.lijnDoel : stuur ? veiligeLijn(stuur, s.lijnDoel) - s.lijnDoel : 0;
   const spring = s.lucht?.soort === 'schans' ? !s.saltoGehad : o?.soort === 'balk' && !s.lucht && (o.z - s.z) / s.v <= 0.5;
@@ -127,6 +127,7 @@ function stap() {
   vorig = kiekje(state);
   for (const e of stapTik(state, botAan ? bot(state) : druk)) {
     if (GELUID[e.type]) audio.speel(GELUID[e.type]);
+    if (e.type === 'vertrek' && state.kracht > 0.6) audio.speel('turbo');
     view?.event(e);
     ui.event(e, state);
     if (e.type === 'winst') {
@@ -163,7 +164,7 @@ function beeld(nu) {
     acc += dt;
     for (let i = 0; i < I.maxStappen && acc >= TIK - 1e-6; i++) { stap(); acc -= TIK; }
     if (acc >= TIK) acc = 0;         // achterstand vervalt
-    audio.glij(state.status === 'rijdt' && !state.lucht ? state.v / 17.5 : 0);
+    audio.glij(state.status === 'rijdt' && !state.lucht ? state.v / 28 : 0);
   }
   teken(fase === 'pauze' || (handmatig && fase === 'rit') ? 0 : Math.min(dt, 0.1));
 }

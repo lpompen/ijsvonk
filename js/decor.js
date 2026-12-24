@@ -1,6 +1,7 @@
 // Bouwstenen en omgeving van IJsvonk: texturen, materialen, terrein, lucht, herkenningspunten en hindernissen.
 // Alles wordt in code gemaakt. Alleen beeld: geen spelregels.
 import * as THREE from './vendor/three.module.js';
+import { DIEREN } from './dieren.js';
 import { kanteling, naarWereld, zijwaarts } from './baan.js';
 import { I } from './config.js';
 
@@ -1154,16 +1155,23 @@ export function maakWereld(level) {
     wagen: strooien(vorm('wagen'), mat.ding, wagens.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), voorbij),
     wiel: strooien(vorm('wiel'), mat.ding, wagens.flatMap(o => [0, 1, 2, 3].map(w => ({ ...zet(o.z, 0, 0, { vlak: false }), w }))), { ...voorbij, schaduw: 25 }),
   };
+  // dieren: lijf en losse poten per soort
+  const dieren = Object.entries(DIEREN).flatMap(([dier, def]) => {
+    const op = obj('dier').filter(o => o.dier === dier); if (!op.length) return [];
+    const maak = (deel, items) => ({ dier, strooi: strooien(sjabloon(dier + deel, def[deel]), mat.ding, items, voorbij) });
+    const lijven = op.flatMap(o => def.aantal.map(d => ({ ...zet(o.z - d[1], 0, 0, { vlak: false }), o, d })));
+    return [maak('lijf', lijven), ...(def.poot ? [maak('poot', lijven.flatMap(q => def.heupen.map(heup => ({ ...q, heup }))))] : [])];
+  });
   strooien(vorm('balkpaal'), mat.ding, balken.map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
   strooien(vorm('rails'), mat.ding, wagens.map(o => zet(o.z, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
   strooien(vorm('turbo'), mat.ding, level.turbos.map(o => zet(o.z, o.lijn * I.lijn, 0.03, { vlak: false })), { ...dingen, schaduw: 0 });
   for (const o of level.turbos) for (const k of [-1, 1]) lamp(o.z - 1.5, o.lijn * I.lijn + k * 1.35, 0.4, '#ffd21a', 1.6);
   strooien(vorm('schans'), mat.ding, obj('schans').map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
-  const stuur = level.objecten.filter(o => o.soort === 'blok' || o.soort === 'wagen');
-  strooien(vorm('portaal'), mat.ding, stuur.map(o => zet(o.z - 1.5, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
-  const vrij = o => (o.soort === 'wagen' ? [o.s] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
-  strooien(vorm('bordPijl'), mat.ding, stuur.flatMap(o => vrij(o).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
-  strooien(vorm('bordKruis'), mat.ding, stuur.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
+  const stuur = level.objecten.filter(o => o.s || o.soort === 'blok'), borden = stuur.filter(o => !o.dier);
+  strooien(vorm('portaal'), mat.ding, borden.map(o => zet(o.z - 1.5, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
+  const vrij = o => (o.s ? [o.s] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
+  strooien(vorm('bordPijl'), mat.ding, borden.flatMap(o => vrij(o).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
+  strooien(vorm('bordKruis'), mat.ding, borden.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
   for (const o of balken) for (const k of [-1, 1]) lamp(o.z, k * 4.82, 1.18, '#ff8a2a', 0.8);
 
   // start, finish, publiek, vlaggen
@@ -1204,7 +1212,7 @@ export function maakWereld(level) {
   }
   rotsen.forEach((r, i) => strooien(rotsGeo(i), mat.steen, r, { schaduw: 30, ontvang: true, ver: 150 }));
 
-  const wereld = { level, pad, H, groep, strooi, lagen, wagens, balken, blokken, stuur, vrij, lampen, terrein, poppen, eigen, beweeg: null };
+  const wereld = { level, pad, H, groep, strooi, lagen, dieren, wagens, balken, blokken, stuur, vrij, lampen, terrein, poppen, eigen, beweeg: null };
   [gletsjer, haven, ravijn, noorden][g](wereld, { zet, strooien, lamp, rnd, eind, bijKloof, mat });
   return wereld;
 }

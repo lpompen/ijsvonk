@@ -5,8 +5,10 @@ export const I = Object.freeze({
   maxStappen: 5,
   trekMin: 24,
   trekVol: 120,
-  basisSnelheid: 10,
-  snelheidPerGebied: 2.5,
+  basisSnelheid: 16,
+  snelheidPerGebied: 2,
+  lanceer: 1.2, // extra snelheid (deel van de basis) direct na het loslaten bij volle kracht
+  lanceerStappen: 90, // 1,5 s uitlopend
   lijn: 3,
   stuurStappen: 30, // 0,5 s
   sprongDuur: 1.0,
@@ -20,6 +22,7 @@ export const I = Object.freeze({
   blokHoogte: 1.2,
   blokBreedte: 1.0,
   wagenBreedte: 1.0,
+  dierHoogte: { pinguin: 1.3, zeehond: 0.9 }, // hier kun je overheen springen; over een rendier of ijsbeer niet
   uitslagStappen: 60,
   turboStappen: 96, // 1,6 s
   turboExtra: 0.45, // 45% sneller

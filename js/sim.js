@@ -12,7 +12,7 @@ export function nieuweRit(level) {
     level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0,
     schilden: level.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
     // intern
-    vast: 0, weg: 0, turbosGehad: new Set(),
+    kracht: 0, vast: 0, weg: 0, turbosGehad: new Set(),
     wissel: null, stuurWacht: 0, sprongWacht: false, saltoWacht: false, saltoGehad: false, uit: 0,
   };
 }
@@ -22,6 +22,7 @@ export function raakt(o, x, h, t) {
   if (o.soort === 'balk') return h <= I.balkHoogte;
   if (o.soort === 'blok') return h <= I.blokHoogte && o.lijnen.some((l) => Math.abs(x - l * I.lijn) <= I.blokBreedte);
   if (o.soort === 'wagen') return Math.abs(x - wagenX(o, t)) <= I.wagenBreedte;
+  if (o.soort === 'dier') return h <= (I.dierHoogte[o.dier] ?? Infinity) && Math.abs(x - wagenX(o, t)) <= I.wagenBreedte;
   return false;
 }
 
@@ -113,7 +114,8 @@ function beweeg(s, meld) {
 
 // Factor op de snelheid: vlot erin (8 stappen), rustig eruit (30 stappen).
 function versnelling(s) {
-  let f = 1;
+  // de klap van het elastiek loopt langzaam uit
+  let f = 1 + s.level.lanceer * s.kracht * Math.max(0, 1 - s.stap / I.lanceerStappen);
   if (s.turbo) {
     const n = ++s.turbo.n;
     s.turbo.u = n / I.turboStappen;
@@ -139,6 +141,8 @@ export function stapTik(state, invoer = {}) {
     if (invoer.start == null) return events;
     const k = Math.min(1, Math.max(I.trekMin / I.trekVol, invoer.start));
     s.v = s.vast = s.level.b * (0.8 + 0.2 * k);
+    s.kracht = k;
+    s.v *= 1 + s.level.lanceer * k;
     s.status = 'rijdt';
     meld('vertrek');
     return events;

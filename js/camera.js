@@ -2,9 +2,9 @@
 import { middellijn, naarWereld } from './baan.js';
 
 const ACHTER = 7;
-const BOVEN = 3.6;
+const BOVEN = 3.4;
 const VOORUIT = 14;
-const HOEK = 56;
+const HOEK = 60;
 const SCHUDDUUR = 0.25;
 
 const grond = {};
@@ -12,7 +12,7 @@ const grond = {};
 export function nieuweCamera() {
   return {
     positie: { x: 0, y: BOVEN, z: ACHTER }, kijkpunt: { x: 0, y: 0, z: -VOORUIT }, beeldhoek: HOEK,
-    x: 0, h: 0, terug: 0, extra: 0, schud: 0, schilden: null,
+    x: 0, h: 0, terug: 0, extra: 0, schud: 0, schilden: null, weg: false,
   };
 }
 
@@ -24,12 +24,16 @@ export function stapCamera(cam, state, dt, { rustig = false } = {}) {
   cam.h += (state.h - cam.h) * volg;
 
   const vlucht = state.lucht !== null;
-  cam.terug += ((vlucht ? 1.5 : 0) - cam.terug) * deel(0.25);
-  const extra = state.turbo ? 9 : vlucht && state.level.g >= 1 ? 4 : 0;
-  cam.extra = rustig ? 0 : cam.extra + (extra - cam.extra) * deel(0.25);
+  // Harder dan de gewone vaart (lancering, turbo): de slee schiet van de camera weg en het beeld wordt wijder.
+  const vaart = state.status === 'rijdt' ? Math.max(0, state.v / state.vast - 1) : 0;
+  cam.terug += ((vlucht ? 1.5 : 0) + 3 * Math.min(1, vaart) - cam.terug) * deel(vaart > 0.5 ? 0.12 : 0.3);
+  const extra = Math.max(Math.min(18, 20 * vaart), vlucht ? 4 : 0);
+  cam.extra = rustig ? 0 : cam.extra + (extra - cam.extra) * deel(vaart > 0.5 ? 0.1 : 0.3);
 
   cam.schud = Math.max(0, cam.schud - dt);
   if (cam.schilden !== null && state.schilden < cam.schilden) cam.schud = SCHUDDUUR;
+  if (!cam.weg && state.status === 'rijdt') cam.schud = SCHUDDUUR * state.kracht;
+  cam.weg = state.status !== 'start';
   if (rustig) cam.schud = 0;
   cam.schilden = state.schilden;
   const tril = (0.15 * cam.schud) / SCHUDDUUR;

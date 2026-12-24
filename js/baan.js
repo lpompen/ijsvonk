@@ -10,10 +10,10 @@ const RECHT = 15; // eerste en laatste meters recht
 const VERDER = 340; // zoveel meter bestaat er na de finish
 // Per gebied: grootste koers (rad), krapste bochtstraal (m), daling, glooiing en extra steilte bij een turbo.
 const VORM = [
-  { koers: 0.5, straal: 52, daling: 0.13, golf: 0.035, steil: 0.1 },
-  { koers: 0.55, straal: 54, daling: 0.12, golf: 0.025, steil: 0.06 }, // haven: gebouwen staan niet op een steile helling
-  { koers: 0.6, straal: 56, daling: 0.17, golf: 0.06, steil: 0.13 },
-  { koers: 0.62, straal: 58, daling: 0.19, golf: 0.07, steil: 0.13 },
+  { koers: 0.5, straal: 60, daling: 0.17, golf: 0.035, steil: 0.1 },
+  { koers: 0.55, straal: 64, daling: 0.14, golf: 0.025, steil: 0.06 }, // haven: gebouwen staan niet op een steile helling
+  { koers: 0.6, straal: 68, daling: 0.2, golf: 0.06, steil: 0.13 },
+  { koers: 0.62, straal: 72, daling: 0.22, golf: 0.07, steil: 0.13 },
 ];
 const klem = (v, a, b) => Math.max(a, Math.min(b, v));
 const vloei = (u) => { const t = klem(u, 0, 1); return t * t * (3 - 2 * t); };

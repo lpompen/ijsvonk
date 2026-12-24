@@ -2,6 +2,7 @@
 import { GEBIEDEN, LEVELS } from './levels.js';
 import { hoogsteOpen, saldo } from './opslag.js';
 import { VERSIE } from './versie.js';
+import { KLEUREN as SPELERKLEUR, naamVan, tijdTekst } from './samen.js';   // KLEUREN hieronder is van het vuurwerk
 
 const el = id => document.getElementById(id);
 const pic = naam => `<svg class="pic" aria-hidden="true"><use href="#i-${naam}"/></svg>`;
@@ -23,6 +24,15 @@ export function maakUi(acties) {
   el('inst-geluid').addEventListener('click', () => acties.wissel('geluid'));
   el('inst-rustig').addEventListener('click', () => acties.wissel('rustig'));
   el('versie').textContent = `IJsvonk ${VERSIE}`;
+  // Wachtkamer van een race: de gastheer kiest het gebied.
+  const gebiedKnoppen = GEBIEDEN.map((g, i) => {
+    const knop = document.createElement('button');
+    knop.type = 'button'; knop.className = 'knop'; knop.textContent = g.naam;
+    knop.addEventListener('click', () => acties.raceGebied(i));
+    return knop;
+  });
+  el('samen-gebieden').replaceChildren(...gebiedKnoppen);
+  const speler = plek => `<i class="stip" style="background:${SPELERKLEUR[plek]}"></i>${naamVan(plek)}`;
 
   // Alleen schrijven als er iets verandert: dit loopt in de beeldlus.
   function zet(sleutel, waarde, doe) { if (vorige[sleutel] !== waarde) { vorige[sleutel] = waarde; doe(waarde); } }
@@ -91,7 +101,7 @@ export function maakUi(acties) {
     },
     // Loopt elk beeld mee met de rit.
     rit(s, saltoKan) {
-      zet('baan', s.level.n, n => { el('baan-naam').textContent = `Baan ${n}`; });
+      zet('baan', s.level.n, n => { el('baan-naam').textContent = s.level.race ? GEBIEDEN[s.level.g].naam : `Baan ${n}`; });
       zet('deel', Math.round(Math.min(1, s.z / s.level.lengte) * 500) / 5, p => {
         el('balk-vul').style.transform = `scaleX(${p / 100})`;
         el('balk').setAttribute('aria-valuenow', Math.round(p));
@@ -116,6 +126,40 @@ export function maakUi(acties) {
       if (e.type === 'wiebel') roep('Net te laat!');
       if (e.type === 'raak') roep('Raak!');
       if (e.type === 'schade') beweeg(el('flits'), [{ opacity: rustig ? .35 : .8 }, { opacity: 0 }], 450);
+    },
+
+    // ── Samen racen (2.1) ──
+    // soort: 'zoek' (bezig), 'vraag' (race gevonden, meedoen?) of 'fout'.
+    samen(soort, tekst) {
+      el('samen-tekst').textContent = tekst;
+      el('samen-spelers').hidden = el('samen-gebieden').hidden = el('samen-start').hidden = true;
+      el('samen-ja').hidden = soort !== 'vraag';
+    },
+    wachtkamer(info) {
+      el('samen-tekst').textContent = !info.gastheer ? 'Wacht tot de gastheer start…' : info.spelers.length > 1 ? 'Kies een gebied en druk op Start' : 'Wacht op spelers op dit wifi…';
+      el('samen-ja').hidden = true; el('samen-start').hidden = !info.gastheer;
+      el('samen-spelers').hidden = el('samen-gebieden').hidden = false;
+      el('samen-spelers').innerHTML = info.spelers.map(p => `<li>${speler(p)}${p === info.ik ? ' (jij)' : ''}</li>`).join('');
+      gebiedKnoppen.forEach((knop, i) => {
+        knop.setAttribute('aria-pressed', String(i === info.gebied));
+        knop.hidden = !info.gastheer && i !== info.gebied;   // gasten zien alleen het gekozen gebied
+      });
+    },
+    aftel(n) { zet('aftel', n, v => { el('aftel').textContent = v > 0 ? v : ''; }); },
+    plaats(tekst) { zet('plaats', tekst, t => { el('plaats').textContent = t; el('plaats').hidden = !t; }); },
+    // rijen: uitslag uit samen.js; nog: de gastheer mag "Nog een race" kiezen; alleen: de gastheer is weg.
+    podium(rijen, nog, alleen) {
+      zet('podium', JSON.stringify([rijen, nog, alleen]), () => {
+        el('podium-lijst').innerHTML = rijen.map(r => `<li${r.ik ? ' class="ik"' : ''}><b>${r.plaats}</b><span>${speler(r.plek)}${r.ik ? ' (jij)' : ''}</span><b>${r.stappen === null ? 'rijdt nog' : tijdTekst(r.stappen)}</b></li>`).join('');
+        el('podium-tekst').textContent = alleen ? 'De gastheer is weg.' : rijen.some(r => r.stappen === null) ? 'Wacht op de anderen…' : nog ? '' : 'De gastheer kiest of er nog een race komt.';
+        el('podium-nog').hidden = !nog;
+      });
+    },
+    // Tijdens een race: geen Opnieuw, en het pauzescherm stopt de race niet.
+    zetRace(aan) {
+      vlak.dataset.race = aan ? '1' : '0';
+      el('pauze-kop').textContent = aan ? 'Stoppen?' : 'Pauze';
+      if (!aan) this.plaats('');
     },
 
     winst(s, verdiend) {

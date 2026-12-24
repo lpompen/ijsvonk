@@ -146,6 +146,25 @@ export function maakSlee(slee) {
   return groep;
 }
 
+// Tegenstander in een race (2.1): slee met rijder als één eenvoudige vorm (~300 driehoeken, één tekenopdracht, geen schaduw)
+// in de kleur van die speler. Een echte slee met rijder kost 13.000 driehoeken; dat past niet drie keer in het budget.
+export function maakTegenstander(kleur) {
+  const geo = sjabloon(`tegenstander-${kleur}`, () => {
+    const b = new Bouwer(), doos = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+    for (const k of [-1, 1]) {
+      b.voeg(doos(0.07, 0.07, 1.9), { pos: [k * 0.38, 0.04, -0.05], ...DONKER });                       // glijders
+      b.voeg(doos(0.06, 0.24, 1.1), { pos: [k * 0.38, 0.19, 0.05], ...DONKER });
+      b.voeg(doos(0.17, 0.17, 0.72), { pos: [k * 0.18, 0.5, -0.2], rot: [0.12, 0, 0], kleur: '#232c3f', cel: 'stof', ruw: 0.85 });   // benen
+      b.voeg(doos(0.11, 0.11, 0.6), { pos: [k * 0.3, 0.86, -0.02], rot: [0.75, 0, 0], kleur, cel: 'stof', ruw: 0.78 });              // armen
+    }
+    b.voeg(doos(0.84, 0.1, 1.5), { pos: [0, 0.34, 0.05], kleur, ruw: 0.4 });                              // slee
+    b.voeg(staaf(0.24, 0.19, 0.62, 8), { pos: [0, 0.74, 0.3], rot: [-0.22, 0, 0], kleur, cel: 'stof', ruw: 0.72 });   // jas
+    b.voeg(new THREE.SphereGeometry(0.19, 10, 7), { pos: [0, 1.24, 0.2], kleur: '#f3f7fc', ruw: 0.25 });  // helm
+    return b.klaar();
+  });
+  return new THREE.Mesh(geo, materialen().ding);
+}
+
 // ---------------------------------------------------------------- rijder: één huid over losse botten, armen en benen met IK
 const BOT = { bekken: 0, romp: 1, hoofd: 2, arm: [3, 5], onderarm: [4, 6], been: [7, 9], scheen: [8, 10] };
 const L = { schouder: [0.215, 0.43], arm: 0.27, onderarm: 0.27, heup: [0.12, 0.02], been: 0.37, scheen: 0.36, hals: 0.55 };

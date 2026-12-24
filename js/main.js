@@ -1,6 +1,8 @@
 // Hoofdlus en koppeling: vaste simulatiestap, invoer, beeld, schermen, opslag en geluid.
 import { I, TIK } from './config.js';
-import { LEVELS, levelVoor, veiligeLijn } from './levels.js';
+import { LEVELS, levelVoor, veiligeLijn, raceLevel } from './levels.js';
+import { maakRace, standVan } from './samen.js';
+import { maakNet } from './net.js';
 import { nieuweRit, stapTik, botInvoer, balDoel, opRoute } from './sim.js';
 import { kiekje, tussenstand, rustigeTijd } from './tussen.js';
 import { maakInvoer } from './invoer.js';
@@ -20,6 +22,9 @@ let state = null, vorig = null, acc = 0, laatst = performance.now(), verdiend = 
 let gebied = 0, sleeNr = 0, akkoord = false, nietBewaard = false, spanning = 0, staand = false;
 let view = null, wachtendeWorker = null, wilVerversen = false;
 let handmatig = false, botAan = false;   // alleen via ?dev
+// Samen racen (2.1): samen = { race (samen.js), aftel (s tot de start), alleen (gastheer weg) } zolang een race loopt.
+// Een race schrijft niets in de opslag en geeft geen munten.
+let samen = null, lobby = null, zoekNr = 0;
 
 function slaOp() {
   nietBewaard = !bewaar(data);
@@ -36,7 +41,7 @@ const toonKaart = () => ui.kaart(data, gebied);
 
 // Welk scherm hoort bij de stand van de rit.
 function toonRit() {
-  const naam = { start: 'start', rijdt: 'rit', uitglijden: 'uit', verlies: 'verlies' }[state.status] ?? (state.level.n === LEVELS.length ? 'feest' : 'winst');
+  const naam = samen ? { start: 'aftel', rijdt: 'rit', uitglijden: 'uit', winst: 'podium' }[state.status] : { start: 'start', rijdt: 'rit', uitglijden: 'uit', verlies: 'verlies' }[state.status] ?? (state.level.n === LEVELS.length ? 'feest' : 'winst');
   ui.toon(naam);
 }
 function begin(n) {
@@ -46,21 +51,82 @@ function begin(n) {
   ui.zetUitleg(true); ui.rit(state, false); toonRit();
 }
 function pauze() {
-  if (fase !== 'rit' || !['rijdt', 'uitglijden'].includes(state.status)) return;
+  if (samen || fase !== 'rit' || !['rijdt', 'uitglijden'].includes(state.status)) return;   // een race wacht op niemand
   fase = 'pauze'; acc = 0;
   invoer.wis(); audio.pauzeer();
   ui.toon('pauze');
 }
 
-const ui = maakUi({
-  kaart() { gebied = Math.floor((hoogsteOpen(data) - 1) / 10); menu('kaart'); toonKaart(); },
+// ── Samen racen ──
+function verlaatRace() { zoekNr++; net.stop(); samen = lobby = null; ui.zetRace(false); }
+function naarKaart() { verlaatRace(); gebied = Math.floor((hoogsteOpen(data) - 1) / 10); menu('kaart'); toonKaart(); }
+// Zoek een race op dit wifi; is er geen, dan word je zelf gastheer.
+async function zoekRace() {
+  verlaatRace(); menu('samen'); ui.samen('zoek', 'Zoeken op dit wifi…');
+  const nr = zoekNr, r = await net.zoek();
+  if (nr !== zoekNr || fase !== 'samen') return;
+  if (r.soort === 'gevonden') ui.samen('vraag', 'Race gevonden, meedoen?');
+  else if (r.soort === 'leeg') { ui.samen('zoek', 'Race wordt gemaakt…'); net.maak(r.ruimte); }
+  else ui.samen('fout', 'Geen race gevonden. Is er internet?');
+}
+const STIL = 10000;   // ms zonder bericht (tabblad dicht, toestel in slaap) = weggevallen; herverbinden is er niet
+function gastheerWeg() {
+  ui.melding('De gastheer is weg');
+  if (samen) { samen.alleen = true; samen.race.alleen(); } else if (fase === 'samen') naarKaart();
+}
+function startRace({ gebied: g, spelers, jij }) {
+  const nu = performance.now();
+  samen = { race: maakRace(jij, spelers, nu), aftel: 3, alleen: false, gehoord: nu };
+  state = nieuweRit(raceLevel(g), { race: true }); vorig = null;
+  fase = 'rit'; acc = 0; spanning = 0;
+  invoer.wis(); audio.stopAlles(); audio.hervat();
+  ui.zetRace(true); ui.rit(state, false); toonRit();
+}
+const net = maakNet({
+  lobby(info, toon) {
+    lobby = info;
+    if (toon && fase !== 'samen') { samen = null; ui.zetRace(false); menu('samen'); }   // nog een race: terug naar de wachtkamer
+    if (fase === 'samen') ui.wachtkamer(info);
+  },
+  start: startRace,
+  pakket(d) { if (samen) samen.race.ontvang(d, samen.gehoord = performance.now()); },
+  bericht(plek, d) {
+    if (d.t === 'stand') samen?.race.zet(plek, d.s, performance.now());
+    else if (d.t === 'klaar') samen?.race.klaar(plek, d.stappen);
+  },
+  weg(plek) { samen?.race.weg(plek); },
+  // Gastheer weg: de eigen race rijd je uit (de uitslag meldt het), in de wachtkamer ga je terug naar de kaart.
+  kwijt: gastheerWeg,
+  bezet() { if (fase === 'samen') zoekRace(); },
+  fout(tekst) { if (fase === 'samen') ui.samen('fout', tekst); },
+}, DEV ? new URLSearchParams(location.search).get('ruimte') || '' : '');
+// Tien keer per seconde: de eigen stand naar de gastheer; de gastheer stuurt de standen van iedereen door.
+// Een eigen klok en niet de beeldlus: die staat stil als het tabblad op de achtergrond staat.
+setInterval(() => {
+  if (!samen) return;
+  const a = standVan(state), nu = performance.now();
+  samen.race.zet(samen.race.ik, a, nu);
+  // Wie 10 s niets laat horen is weg: de gastheer haalt die gast uit de race, een gast rijdt zonder gastheer alleen verder.
+  if (net.gastheer) for (const p of samen.race.stil(nu, STIL)) { net.weg(p); samen.race.weg(p); }
+  else if (!samen.alleen && nu - samen.gehoord > STIL) { net.stop(); gastheerWeg(); }
+  net.zend(net.gastheer ? samen.race.pakket() : { t: 'stand', s: a });
+}, 100);
+
+const acties = {
+  kaart: naarKaart,
+  samen: zoekRace,
+  samenJa() { ui.samen('zoek', 'Meedoen…'); net.meld(); },
+  raceGebied(g) { net.zetGebied(g); },
+  raceStart() { if (lobby?.gastheer && fase === 'samen') startRace(net.start()); },   // lobby: de wachtkamer staat echt open
+  nogEens() { if (samen?.race.allenKlaar()) net.naarLobby(); },
   gebied(stap) { gebied = Math.max(0, Math.min(3, gebied + stap)); toonKaart(); },
   kies(n) { if (n <= hoogsteOpen(data)) begin(n); },
   speel() { begin(hoogsteOpen(data)); },
-  volgende() { begin(Math.min(LEVELS.length, state.level.n + 1)); },
-  opnieuw() { begin(state.level.n); },
-  pauze,
-  verder() { if (fase !== 'pauze') return; fase = 'rit'; acc = 0; invoer.wis(); audio.hervat(); toonRit(); },
+  volgende() { if (!samen) begin(Math.min(LEVELS.length, state.level.n + 1)); },
+  opnieuw() { if (!samen) begin(state.level.n); },
+  // In een race is de pauzeknop de weg naar buiten: het scherm vraagt "Stoppen?", de race loopt door.
+  pauze() { if (!samen) pauze(); else if (state.status === 'rijdt') ui.toon('pauze'); },
+  verder() { if (samen) { toonRit(); return; } if (fase !== 'pauze') return; fase = 'rit'; acc = 0; invoer.wis(); audio.hervat(); toonRit(); },
   winkel() {
     if (nietBewaard && !slaOp()) return;      // winkel blijft dicht tot opslaan lukt
     sleeNr = SLEEEN.findIndex(s => s.id === data.actief); akkoord = false;
@@ -84,10 +150,11 @@ const ui = maakUi({
   instellingen() { menu('instellingen'); ui.instellingen(data); },
   wissel(naam) { data = { ...data, [naam]: !data[naam] }; pasInstellingenToe(); ui.instellingen(data); slaOp(); },
   nieuweVersie() { if (wachtendeWorker) { wilVerversen = true; wachtendeWorker.postMessage({ type: 'skipWaiting' }); } },
-});
+};
+const ui = maakUi(acties);
 const invoer = maakInvoer({
   canvas: ui.canvas, knoppen: ui.knoppen,
-  magStart: () => fase === 'rit' && state.status === 'start' && !staand,
+  magStart: () => fase === 'rit' && state.status === 'start' && !staand && !samen,   // een race start vanzelf na het aftellen
   magRijden: () => fase === 'rit' && state.status === 'rijdt' && !staand,
   opPak: () => ui.zetUitleg(false),
 });
@@ -109,6 +176,7 @@ function saltoKan(s) {
 function toonHint(s) {
   const o = volgend(s), tijd = o ? (o.z - s.z) / s.v : 9, { n } = s.level;
   if (s.status !== 'rijdt') return;
+  if (s.straf) return ui.hint('Botsing! Even wachten…');
   const kant = o ? Math.sign(veiligeLijn(o, s.lijnDoel) - s.lijnDoel) : 0;
   if (n === 1 && s.munten === 0 && !s.lucht && o?.soort === 'balk' && tijd <= 0.8 && tijd >= 0.2) ui.hint('Spring!', 'spring');
   else if (n === 1 && s.balKlaar >= 1 && balDoel(s)) ui.hint('Gooi een sneeuwbal!', 'gooi');
@@ -124,12 +192,15 @@ function stap() {
   const oud = state.status;
   const druk = invoer.neem();
   vorig = kiekje(state);
-  for (const e of stapTik(state, botAan ? bot(state) : druk)) {
+  for (const e of stapTik(state, botAan ? { ...bot(state), ...(samen && { start: druk.start }) } : druk)) {
     if (GELUID[e.type]) audio.speel(GELUID[e.type]);
     if (e.type === 'vertrek' && state.kracht > 0.6) audio.speel('turbo');
     view?.event(e);
     ui.event(e, state);
-    if (e.type === 'winst') {
+    if (e.type === 'winst' && samen) {   // race: alleen de eigen tijd in stappen melden, geen munten en geen opslag
+      samen.race.klaar(samen.race.ik, state.stap);
+      if (!net.gastheer) net.zend({ t: 'klaar', stappen: state.stap });
+    } else if (e.type === 'winst') {
       const r = verwerkWinst(data, state.level.n, state.munten);
       data = r.data; verdiend = r.verdiend;
       slaOp(); ui.winst(state, verdiend);
@@ -141,6 +212,7 @@ function teken(dt) {
   const slee = data.actief;
   if (fase === 'winkel') view?.teken(state, dt, { modus: 'winkel', slee: SLEEEN[sleeNr].id });
   else if (fase === 'kaart' || fase === 'instellingen') view?.teken(state, dt, { modus: 'kaart', gebied, slee });
+  else if (fase === 'samen') view?.teken(state, dt, { modus: 'kaart', gebied: lobby?.gebied ?? gebied, slee });   // wachtkamer: het gekozen gebied op de achtergrond
   else {
     const trek = invoer.trek(), opStart = state.status === 'start';
     if (opStart) {
@@ -150,7 +222,12 @@ function teken(dt) {
       spanning = trap;
     }
     ui.rit(state, saltoKan(state)); toonHint(state);
-    view?.teken(handmatig ? state : tussenstand(vorig, state, Math.max(0, acc) / TIK), dt, { modus: opStart ? 'start' : 'rit', trek, slee });
+    if (samen) {
+      const p = samen.race.plaats();
+      ui.plaats(p.van > 1 && state.status !== 'start' ? `${p.plaats}e van ${p.van}` : '');
+      if (state.status === 'winst') ui.podium(samen.race.uitslag(), net.gastheer && samen.race.allenKlaar(), samen.alleen);
+    }
+    view?.teken(handmatig ? state : tussenstand(vorig, state, Math.max(0, acc) / TIK), dt, { modus: opStart ? 'start' : 'rit', trek, slee, anderen: samen?.race.beeld(performance.now()) });
     if (fase === 'rit' && state.status === 'winst' && state.level.n === LEVELS.length) ui.vuurwerk(dt);
   }
 }
@@ -159,6 +236,11 @@ function beeld(nu) {
   const dt = rustigeTijd(Math.max(0, (nu - laatst) / 1000));
   laatst = nu;
   if (staand) return;
+  if (samen && fase === 'rit' && state.status === 'start') {   // 3-2-1 en dan voor iedereen dezelfde lancering
+    samen.aftel -= Math.min(dt, 0.1);
+    ui.aftel(Math.ceil(samen.aftel));
+    if (samen.aftel <= 0) invoer.lanceer(1);
+  }
   if (fase === 'rit' && !handmatig) {
     acc += dt;
     for (let i = 0; i < I.maxStappen && acc >= TIK - 1e-6; i++) { stap(); acc -= TIK; }
@@ -213,4 +295,16 @@ if (DEV) window.__ijsvonk = {
   // knop: 'links' | 'rechts' | 'spring' | 'gooi'
   druk(knop) { invoer.druk(`dev-${knop}`, knop); invoer.knopLos(`dev-${knop}`); },
   bot(aan) { botAan = !!aan; },
+  // Samen racen zonder aanraken: samen() zoekt of maakt een race, meedoen() zegt ja, raceStart(g) kiest gebied g en start
+  // (alleen de gastheer), nogEens() gaat terug naar de wachtkamer. race() geeft de stand van wachtkamer en race.
+  samen: () => acties.samen(),
+  meedoen: () => acties.samenJa(),
+  raceStart(g) { if (g !== undefined) acties.raceGebied(g); acties.raceStart(); },
+  nogEens: () => acties.nogEens(),
+  race: () => ({
+    fase, scherm: document.getElementById('vlak').dataset.fase, tekst: document.getElementById('samen-tekst').textContent,
+    lobby, actief: net.actief, gastheer: net.gastheer, bezig: !!samen, alleen: !!samen?.alleen, aftel: samen?.aftel,
+    plaats: samen?.race.plaats(), uitslag: samen?.race.uitslag(), anderen: samen?.race.beeld(performance.now()), allenKlaar: samen?.race.allenKlaar(),
+    status: state?.status, stap: state?.stap, z: state?.z, straf: state?.straf,
+  }),
 };

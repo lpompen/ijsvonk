@@ -40,6 +40,7 @@
   <div id="hud" hidden>
     <div id="stand">
       <div class="plaat" id="rit-munten"><svg class="pic" aria-hidden="true"><use href="#i-munt"/></svg><b id="rit-munten-tekst">0</b><span class="lees"> munten</span></div>
+      <div class="plaat" id="plaats" role="status" hidden></div>
     </div>
     <div id="voortgang">
       <b id="baan-naam">Baan 1</b>
@@ -68,7 +69,7 @@
 
   <section data-scherm="pauze" class="scherm dim" hidden>
     <div class="paneel">
-      <h2>Pauze</h2>
+      <h2 id="pauze-kop">Pauze</h2>
       <button type="button" class="knop hoofd" data-doe="verder"><svg class="pic"><use href="#i-speel"/></svg>Verder</button>
       <div class="rij">
         <button type="button" class="knop" data-doe="opnieuw"><svg class="pic"><use href="#i-opnieuw"/></svg>Opnieuw</button>
@@ -119,7 +120,36 @@
     <div id="vlaggen"></div>
     <button type="button" class="knop vier zij rechts" id="gebied-verder" aria-label="Volgend gebied"><svg class="pic om"><use href="#i-pijl"/></svg></button>
     <button type="button" class="knop linksonder" data-doe="winkel"><svg class="pic"><use href="#i-slee"/></svg>Winkel</button>
+    <button type="button" class="knop" id="kaart-samen" data-doe="samen"><svg class="pic"><use href="#i-vlag"/></svg>Samen racen</button>
     <button type="button" class="knop hoofd rechtsonder" id="kaart-speel" data-doe="speel"><svg class="pic"><use href="#i-speel"/></svg><span></span></button>
+  </section>
+
+  <section data-scherm="samen" class="scherm dim" hidden>
+    <div class="paneel">
+      <h2>Samen racen</h2>
+      <p id="samen-tekst" role="status"></p>
+      <ul id="samen-spelers" class="spelers" hidden></ul>
+      <div id="samen-gebieden" hidden></div>
+      <div class="rij">
+        <button type="button" class="knop hoofd" id="samen-ja" data-doe="samenJa" hidden>Ja, meedoen</button>
+        <button type="button" class="knop hoofd" id="samen-start" data-doe="raceStart" hidden><svg class="pic"><use href="#i-speel"/></svg>Start</button>
+        <button type="button" class="knop" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+      </div>
+    </div>
+  </section>
+
+  <section data-scherm="aftel" class="scherm" hidden><b id="aftel" role="status"></b></section>
+
+  <section data-scherm="podium" class="scherm boven" hidden>
+    <div class="paneel">
+      <h2>Uitslag</h2>
+      <ol id="podium-lijst" class="spelers"></ol>
+      <p id="podium-tekst" class="klein" role="status"></p>
+      <div class="rij">
+        <button type="button" class="knop hoofd" id="podium-nog" data-doe="nogEens" hidden><svg class="pic"><use href="#i-opnieuw"/></svg>Nog een race</button>
+        <button type="button" class="knop" data-doe="kaart"><svg class="pic"><use href="#i-kaart"/></svg>Kaart</button>
+      </div>
+    </div>
   </section>
 
   <section data-scherm="winkel" class="scherm" hidden>

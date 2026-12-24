@@ -76,22 +76,27 @@ const turboFout = (rij) => rij[0] === 'turbo' || rij.some((s, i) => s === 'turbo
 // Stuurobjecten (blok, wagen, dier) op de hoofdlijn, de combinatie na een slagboom meegeteld. Hiermee stel je de zwaarte bij.
 const stuurAantal = (n, g, r) => (n === 1 ? 1 : 2 + g + Math.floor(r / 4) + (n > 5));
 
-function maakBaan(n) {
+// Racebanen (2.1): één lange baan per gebied uit dezelfde bouwer. [zaad, keer zoveel van alles als baan 6 van dat gebied].
+// Vast zaad: elk toestel bouwt exact dezelfde baan. Duur bijstellen (110-130 s voor de bot): het tweede getal.
+const RACE = [[7101, 5], [7102, 3.7], [7103, 2.7], [7104, 2.6]];
+
+function maakBaan(n, race) {
+  const [zaad, keer] = race ?? [ZAAD[n - 1], 1], maal = (a) => Math.round(a * keer);
   const g = Math.floor((n - 1) / 10);
   const r = (n - 1) % 10;
   const b = basis(g);
   const munten = 3 + g + 1 + (g >= 2) + (r >= 5); // M(n) ligt vast: opgeslagen records hangen eraan
-  const balken = g < 2 ? 1 : 2;
-  const K = n === 1 ? 0 : g === 0 ? 1 : g === 1 ? 2 : 2 + (r >= 5); // splitsingen
+  const balken0 = g < 2 ? 1 : 2, balken = maal(balken0);
+  const K = maal(n === 1 ? 0 : g === 0 ? 1 : g === 1 ? 2 : 2 + (r >= 5)); // splitsingen
   const dood = n >= 6 && (g >= 2 || n % 2 === 0); // één ervan loopt dood
-  const schansen = Math.max(1, 1 + (g >= 2) + (r >= 5) - dood); // gewone schansen; de doodlopende route heeft zijn eigen schans
-  const los = munten - balken - schansen - dood; // losse munten
-  const stuur = stuurAantal(n, g, r) - (n < 4 ? 0 : balken); // vanaf baan 4 brengt elke slagboom zijn eigen blok mee
+  const schansen0 = Math.max(1, 1 + (g >= 2) + (r >= 5) - dood), schansen = maal(schansen0); // gewone schansen; de doodlopende route heeft zijn eigen schans
+  const los = maal(munten - balken0 - schansen0 - dood); // losse munten
+  const stuur = maal(stuurAantal(n, g, r)) - (n < 4 ? 0 : balken); // vanaf baan 4 brengt elke slagboom zijn eigen blok mee
   const dieren = Math.ceil(stuur / 2), wagens = n < 4 ? 0 : Math.floor((stuur - dieren) / 2);
-  const onderweg = Math.min(2, Math.floor((n - 1) / 8)); // turbostroken vóór de eindsprint
+  const onderweg = maal(Math.min(2, Math.floor((n - 1) / 8))); // turbostroken vóór de eindsprint
   const na = g ? 2.7 : 3.2; // s gewone vaart tussen een turbostrook en het volgende object
 
-  const rnd = mulberry32(ZAAD[n - 1]);
+  const rnd = mulberry32(zaad);
   const kies = (lijst) => lijst[Math.floor(rnd() * lijst.length)];
   const level = { n, g, r, b, schilden: 1, lanceer: I.lanceer, lengte: 0, objecten: [], turbos: [], munten, splitsingen: [], hellingen: [], balWacht: 0 };
 
@@ -114,7 +119,7 @@ function maakBaan(n) {
       [rest[i], rest[j]] = [rest[j], rest[i]];
     }
     rij = [...kop, ...rest];
-  } while (n > 1 && (drieOpRij(rij) || turboFout(rij)));
+  } while (n > 1 && ((!race && drieOpRij(rij)) || turboFout(rij))); // een lange racerij heeft bijna altijd wel drie dezelfde achter elkaar
 
   // Ritme: een eigen rij factoren per baan.
   const D = 2.7 - 0.3 * g - 0.03 * r;
@@ -270,8 +275,13 @@ function maakBaan(n) {
   for (const lijst of [level.objecten, level.turbos, level.hellingen]) lijst.sort((a, c) => (a.z ?? a.z0) - (c.z ?? c.z0));
   level.objecten.forEach((o, nr) => { o.id = nr + 1; });
   level.turbos.forEach((t, nr) => { t.id = nr + 1; });
+  if (race) Object.assign(level, { n: 41 + g, race: true }); // eigen nummer: geen hints, geen feest, geen record
   return level;
 }
 
 export const LEVELS = Array.from({ length: 40 }, (_, i) => maakBaan(i + 1));
 export const levelVoor = (n) => LEVELS[n - 1];
+
+// De racebaan van gebied g (0..3); pas gebouwd als iemand gaat racen, daarna steeds hetzelfde object.
+const RACEBANEN = [];
+export const raceLevel = (g) => (RACEBANEN[g] ??= maakBaan(g * 10 + 6, RACE[g]));

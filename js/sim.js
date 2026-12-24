@@ -9,8 +9,12 @@ const BAL = Math.round(I.balVlucht / TIK);
 const BUFFER = Math.round(0.15 / TIK); // springdruk vlak voor de landing wordt onthouden
 const vloei = (u) => u * u * (3 - 2 * u);
 
-export function nieuweRit(level) {
+// race (2.1): een botsing is geen einde maar kost STRAF stappen stilliggen (straf telt af), daarna VEILIG stappen onkwetsbaar.
+export const STRAF = Math.round(2 / TIK), VEILIG = Math.round(1 / TIK);
+
+export function nieuweRit(level, { race = false } = {}) {
   return {
+    race, straf: 0, veilig: 0,
     level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0, route: 0,
     schilden: level.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
     verjaagd: new Set(), bal: null, balKlaar: 1,
@@ -181,6 +185,13 @@ export function stapTik(state, invoer = {}) {
   };
   // true = dit was het laatste schild: de rit is verloren
   const schade = (id) => {
+    if (s.race) { // tijdstraf: de slee ligt stil op de grond; wat hierna komt (gouden route, vlucht over het bos) geldt gewoon
+      if (s.veilig) return false;
+      s.straf = STRAF; s.veilig = VEILIG;
+      s.v = 0; s.h = 0; s.lucht = s.salto = null; s.sprongWacht = s.saltoWacht = false;
+      meld('schade', id);
+      return false;
+    }
     s.schilden--;
     meld('schade', id);
     if (s.schilden > 0) return false;
@@ -202,6 +213,11 @@ export function stapTik(state, invoer = {}) {
 
   s.stap++;
   s.t = s.stap * TIK;
+  if (s.straf) { // de klok loopt door, de slee niet
+    s.straf--;
+    return events;
+  }
+  if (s.veilig) s.veilig--;
 
   // 1 invoer
   land(s, meld);

@@ -7,7 +7,8 @@ import { middellijn } from './baan.js';
 import { DIEREN } from './dieren.js';
 import { SLEEEN } from './winkel.js';
 import { Bouwer, MUNT_H, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, neusZ, rooster, ruis, staaf } from './decor.js';
-import { maakRijder, maakSlee } from './slee.js';
+import { maakRijder, maakSlee, maakTegenstander } from './slee.js';
+import { KLEUREN } from './samen.js';
 
 const { sin, cos, PI, abs, min, max, exp, floor } = Math;
 const klem = (v, a = 0, b = 1) => min(b, max(a, v));
@@ -189,9 +190,43 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     cam = nieuweCamera(); oudeX = oudeH = hang = gier = stamp = veer = veerV = hurk = armen = sta = saltoHoek = wiebel = terug = startOff = vaart = onrust = confT = 0; koordT = 9; valT = -1; feest = false;
     spoorT.fill(-99); spoorA.fill(0); spoorGeo.attributes.aA.needsUpdate = true; spoorZ = -99; dL.fill(0); geraakt.clear(); gevlucht.clear(); geplukt.clear(); verjaagd = null; werp = 0; camZ = Infinity; balO = null; bal.visible = false; schudHindernissen(0);
   }
+  // Een racebaan is vijf keer zo lang als een gewone. Decor dat per baan één geheel is, zou steeds helemaal getekend worden
+  // (15.000 driehoeken, over het budget). Verdeel het in blokken van 80 m (zelfde buffers, eigen index); teken() toont alleen
+  // de blokken binnen 230 m, daarachter staat de mist al dicht.
+  function verdeel(wereld) {
+    const lang = [], uit = [], punt = new THREE.Vector3();
+    wereld.groep.updateMatrixWorld(true);
+    wereld.groep.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.userData.z || !o.geometry.index || Array.isArray(o.material)) return;
+      o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox;
+      if (max(b.max.x - b.min.x, b.max.z - b.min.z) > 400) lang.push(o);
+    });
+    for (const o of lang) {
+      const g = o.geometry, p = g.attributes.position, ix = g.index.array, cellen = new Map();
+      for (let i = 0; i < ix.length; i += 3) {
+        const k = floor(p.getX(ix[i]) / 80) + ',' + floor(p.getZ(ix[i]) / 80);
+        if (!cellen.has(k)) cellen.set(k, []);
+        cellen.get(k).push(ix[i], ix[i + 1], ix[i + 2]);
+      }
+      for (const lijst of cellen.values()) {
+        const d = new THREE.BufferGeometry(), bol = new THREE.Box3();
+        for (const naam of Object.keys(g.attributes)) d.setAttribute(naam, g.attributes[naam]);
+        d.setIndex(lijst);
+        for (const i of lijst) bol.expandByPoint(punt.fromBufferAttribute(p, i));
+        d.boundingSphere = bol.getBoundingSphere(new THREE.Sphere());
+        const m = new THREE.Mesh(d, o.material);
+        m.position.copy(o.position); m.quaternion.copy(o.quaternion); m.scale.copy(o.scale);
+        m.castShadow = o.castShadow; m.receiveShadow = o.receiveShadow; m.renderOrder = o.renderOrder;
+        m.userData.bol = d.boundingSphere.clone().applyMatrix4(o.matrixWorld);
+        o.parent.add(m); wereld.eigen.push(d); uit.push(m);
+      }
+      o.parent.remove(o); wereld.eigen.push(g);
+    }
+    return uit;
+  }
   function zetLevel(nieuw) {
     if (level !== nieuw || !w) {
-      ruimOp(); level = nieuw; zetSfeer(level.g); w = maakWereld(level); scene.add(w.groep); bordRoute = 0;
+      ruimOp(); level = nieuw; zetSfeer(level.g); w = maakWereld(level); if (level.race) w.blokken80 = verdeel(w); scene.add(w.groep); bordRoute = 0;
       // schaduw alleen tussen twee ritten uitzetten: alle shaders worden dan opnieuw gebouwd
       if (kwal >= ZONDER_SCHADUW && zon.castShadow) { zon.castShadow = false; zon.shadow.map?.dispose(); zon.shadow.map = null; }
       const n = w.lampen.length, tot = n + w.wagens.length, p = new Float32Array(tot * 3), k = new Float32Array(tot * 3), m = new Float32Array(tot);
@@ -433,6 +468,19 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     }
     oudeX = s.x; oudeH = s.h;
   }
+  // Race: de andere spelers op hun eigen plek (uit het netwerk, al vloeiend gemaakt). Eén eenvoudige slee per plek, pas gemaakt als hij nodig is.
+  const tegen = [];
+  function tekenAnderen(lijst, z0, x0) {
+    for (const t of tegen) if (t) t.visible = false;
+    for (const a of lijst || []) {
+      if (a.z < z0 - 25 || a.z > z0 + 215) continue;
+      if (a.z < z0 + 2.5 && abs(a.x - x0) < 1) continue;   // in of vlak achter de eigen slee (spelers botsen niet): anders staat hij tussen de camera en jou in
+      if (!tegen[a.plek]) scene.add(tegen[a.plek] = maakTegenstander(KLEUREN[a.plek] || '#ffffff'));
+      const t = tegen[a.plek]; t.visible = true;
+      w.pad.matrix(a.z, a.x, a.h, m1); m1.decompose(t.position, t.quaternion, t.scale);
+      if (a.toestand === 'straf') t.rotateZ(0.55);   // ligt even stil na een botsing
+    }
+  }
   const LIJN = {};
   const POSE = { hang: 0, hurk: 0, armen: 0, terug: 0, sta: 0, tijd: 0, onrust: 0, kijk: 0, vaart: 0, werp: 0 };
   // Kaart: de camera volgt een route die doorloopt, niet het bos op de middellijn.
@@ -456,11 +504,12 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       z = state.z; t = tNu = state.t;
       if (oudeStatus !== 'start' && state.status === 'start') herstel();
       oudeStatus = state.status;
-      tekenSlee(state, dt, klem(opt.trek || 0));
+      tekenSlee(state, dt, klem(opt.trek || 0)); tekenAnderen(opt.anderen, state.z, state.x);
       if (state.z > camZ) { Object.assign(CAMSTAAT, state).z = camZ; stapCamera(cam, CAMSTAAT, dt, { rustig }); } else stapCamera(cam, state, dt, { rustig });
       camera.position.set(cam.positie.x, cam.positie.y, cam.positie.z); v1.set(cam.kijkpunt.x, cam.kijkpunt.y, cam.kijkpunt.z); camera.fov = cam.beeldhoek; zijX = cam.x;
       if (feest) { confT -= dt; if (confT <= 0) { confT = 0.05; for (const k of [-1, 1]) { w.pad.punt(state.z + 9, k * 5, 1.4, v2); for (let i = 0; i < 2; i++) deel(v2.x, v2.y, v2.z, -k * (1 + Math.random() * 5), 6 + Math.random() * 5, w2(3), 1.6 + Math.random(), 0.17, FEEST[floor(Math.random() * 6)], 1, SNIPPER, Math.random() * 6); } } }
     } else {
+      tekenAnderen();
       schim.visible = modus === 'winkel'; ring.visible = hoop.visible = bal.visible = koorden[0].visible = koorden[1].visible = false; oudeStatus = '';
       if (modus === 'kaart') {
         kaartT += dt * (rustig ? 3 : 6.5); z = 14 + kaartT % max(40, level.lengte - 70);
@@ -484,6 +533,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     if (w.beweeg) w.beweeg(tijd);
     for (const c of w.terrein.children) if (c.userData.z) c.visible = c.userData.z[0] < z + 215 && c.userData.z[1] > z - 14;
     if (w.delen) for (const c of w.delen) c.visible = c.userData.z[0] < z + 205 && c.userData.z[1] > z - 14;
+    if (w.blokken80) for (const c of w.blokken80) c.visible = camera.position.distanceTo(c.userData.bol.center) < 230 + c.userData.bol.radius;
     achter.position.copy(camera.position);
     bakens[level.g].position.set(0, 4 - 6 * klem(z / level.lengte), -mix(265, 190, klem(z / level.lengte)));
     // schaduwkaart volgt in hele texels, zodat schaduwranden niet trillen

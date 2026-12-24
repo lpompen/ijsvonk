@@ -1,12 +1,12 @@
 // Weergave van IJsvonk met three.js (lokale kopie). Leest alleen de spelstand; bevat geen spelregels.
 import * as THREE from './vendor/three.module.js';
 import { I } from './config.js';
-import { levelVoor, wagenX } from './levels.js';
+import { levelVoor, wagenX } from './levels.js';   // uitwijk van de routes komt uit de tabel van het pad (w.pad.uitwijk)
 import { nieuweCamera, stapCamera } from './camera.js';
 import { middellijn } from './baan.js';
 import { DIEREN } from './dieren.js';
 import { SLEEEN } from './winkel.js';
-import { Bouwer, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, rooster, ruis, staaf } from './decor.js';
+import { Bouwer, MUNT_H, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, neusZ, rooster, ruis, staaf } from './decor.js';
 import { maakRijder, maakSlee } from './slee.js';
 
 const { sin, cos, PI, abs, min, max, exp, floor } = Math;
@@ -132,10 +132,17 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     return b.klaar();
   })(), mat.ding);
   sokkel.receiveShadow = true; scene.add(sokkel);
+  // --- sneeuwbal: vliegt van de rijder naar het dier (stand uit state.bal.u)
+  const bal = new THREE.Mesh((() => { const b = new Bouwer(); b.voeg(new THREE.IcosahedronGeometry(0.3, 2), { kleur: '#f6faff', ruw: 0.9, gloei: 0.3 }); return b.klaar(); })(), mat.ding);
+  bal.castShadow = true; bal.visible = false; scene.add(bal);
 
   // --- toestand
   let w = null, level = null, sfeer = null, gebiedNu = -1, rustig = false, tijd = 0, kaartT = 0, cam = nieuweCamera(), oudeStatus = '', oudeX = 0, oudeH = 0;
   let hang = 0, gier = 0, stamp = 0, veer = 0, veerV = 0, hurk = 0, armen = 0, sta = 0, saltoHoek = 0, wiebel = 0, terug = 0, startOff = 0, koordT = 9, valT = -1, valZ = 0, valX = 0, vaart = 0, rookT = 0, confT = 0, feest = false, onrust = 0;
+  let routeNu = 0, bordRoute = 0, verjaagd = null, werp = 0, balO = null;   // route en weggejaagde dieren uit de spelstand; route waarvoor de portalen nu staan; werpbeweging; doel van de sneeuwbal
+  const gevlucht = new Map(), geplukt = new Set(), NUL = new THREE.Matrix4().makeScale(0, 0, 0);   // dier-id -> {t, x, kant}; geplukte munten
+  const mijn = o => !o.route || o.route === routeNu;         // staat op de eigen route (of op de gewone baan)
+  const open = (o, l) => +(o.s ? o.s === l : o.lijn !== undefined ? o.lijn === l : !o.lijnen.includes(l));   // is lijn l vrij bij dit object
   const geraakt = new Map(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), OP = new THREE.Vector3(0, 1, 0), kl = new THREE.Color();
   const zonR = new THREE.Vector3(), zonX = new THREE.Vector3(), zonY = new THREE.Vector3();
   let kwal = 0, somT = 0, somN = 0, beeldtijd = 0, vorigeKlok = 0, breed = 0, hoog = 0, wachtMeet = 0;
@@ -180,11 +187,11 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
   }
   function herstel() {                 // zelfde baan opnieuw: alleen de losse toestand terugzetten
     cam = nieuweCamera(); oudeX = oudeH = hang = gier = stamp = veer = veerV = hurk = armen = sta = saltoHoek = wiebel = terug = startOff = vaart = onrust = confT = 0; koordT = 9; valT = -1; feest = false;
-    spoorT.fill(-99); spoorA.fill(0); spoorGeo.attributes.aA.needsUpdate = true; spoorZ = -99; dL.fill(0); geraakt.clear(); schudHindernissen(0);
+    spoorT.fill(-99); spoorA.fill(0); spoorGeo.attributes.aA.needsUpdate = true; spoorZ = -99; dL.fill(0); geraakt.clear(); gevlucht.clear(); geplukt.clear(); verjaagd = null; werp = 0; camZ = Infinity; balO = null; bal.visible = false; schudHindernissen(0);
   }
   function zetLevel(nieuw) {
     if (level !== nieuw || !w) {
-      ruimOp(); level = nieuw; zetSfeer(level.g); w = maakWereld(level); scene.add(w.groep);
+      ruimOp(); level = nieuw; zetSfeer(level.g); w = maakWereld(level); scene.add(w.groep); bordRoute = 0;
       // schaduw alleen tussen twee ritten uitzetten: alle shaders worden dan opnieuw gebouwd
       if (kwal >= ZONDER_SCHADUW && zon.castShadow) { zon.castShadow = false; zon.shadow.map?.dispose(); zon.shadow.map = null; }
       const n = w.lampen.length, tot = n + w.wagens.length, p = new Float32Array(tot * 3), k = new Float32Array(tot * 3), m = new Float32Array(tot);
@@ -227,6 +234,10 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     w.pad.punt(z, x, h, v1);
     for (let i = 0; i < n; i++) deel(v1.x + w2(0.6), v1.y + w2(0.3), v1.z + w2(0.4), w2(kracht), kracht * (0.3 + Math.random() * 0.8), w2(kracht) * 0.7, leven * (0.6 + Math.random() * 0.7), maat * (0.6 + Math.random() * 0.8), kleur, 1, opt, Math.random() * 6);
   }
+  function plof(z, x, h, n, kracht) {   // zachte sneeuwwolk
+    w.pad.punt(z, x, h, v1);
+    for (let i = 0; i < n; i++) deel(v1.x + w2(0.5), v1.y + w2(0.4), v1.z + w2(0.5), w2(kracht), kracht * (0.2 + Math.random() * 0.9), w2(kracht), 0.35 + Math.random() * 0.45, 0.12 + Math.random() * 0.3, sBuf, 0.8, SPUIT);
+  }
   function werkDeeltjes(dt) {
     for (let i = 0; i < DEELTJES; i++) {
       if (dL[i] <= 0) { dK[i * 4 + 3] = 0; dM[i * 2] = 0; continue; }
@@ -252,64 +263,95 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     else if (type === 'turbo') { hurk = 1; spuit(z, x, 0, 30, 3, v * 0.3); barst(z, x, 0.4, 16, 3, GOUD, MUNT, 0.16, 0.6); }
     else if (type === 'wiebel') wiebel = 1;
     else if (type === 'munt') barst(z, x, 1, 12, 2.6, GOUD, MUNT, 0.16, 0.6);
+    else if (type === 'pluk') { geplukt.add(e.id); barst(z + 0.6, x, MUNT_H, 14, 2.8, GOUD, MUNT, 0.17, 0.6); }
+    else if (type === 'worp') { werp = 1; hurk = max(hurk, 0.35); balO = level.objecten.find(q => q.id === e.id) || null; }
+    else if (type === 'raak') {        // het dier springt op en rent van de piste af, weg van de slee
+      const o = level.objecten.find(q => q.id === e.id); if (!o) return;
+      const dx = wagenX(o, tNu), ax = w.mid(o) + dx;
+      gevlucht.set(o.id, { t: 0, x: ax, kant: abs(ax - x) > 0.6 ? Math.sign(ax - x) : dx < 0 ? -1 : 1 });
+      plof(o.z, ax, 0.7, 30, 3.4);
+    } else if (type === 'splits') spuit(z, x, 0, 10, 2, v * 0.4);
     else if (type === 'schade') {
       if (e.id !== undefined) geraakt.set(e.id, 0);
       wiebel = 1; const o = level.objecten.find(q => q.id === e.id);
       barst(z, x, 0.6, o?.soort === 'blok' ? 46 : o?.dier ? 6 : 26, 4.2, IJS, SPLINTER, 0.24, 0.75); spuit(z, x, 0, 14, 2.6, v * 0.5);
     } else if (type === 'winst') { feest = true; confT = 0; }
-    else if (type === 'verlies') { valT = 0; valZ = z + v * 0.46; valX = x; spuit(z, x, 0, 26, 3.4, v * 0.6); }
+    else if (type === 'verlies') {
+      valT = 0; valZ = z + v * 0.46; valX = x; spuit(z, x, 0, 26, 3.4, v * 0.6);
+      // naast de schans van een doodlopende route: de sneeuwhoop ligt vóór de wand, en de camera blijft erachter staan
+      for (const sp of level.splitsingen ?? []) if (sp.dood && sp.dood === routeNu && z > sp.zK && z < sp.zD + 6) { valZ = min(valZ, sp.zD + 4.4); camZ = valZ + 1.5; }
+        // in het midden gebleven op een keuzepunt: de hoop ligt tegen de eerste spar van het bos, en de camera blijft erachter staan
+        else if (!routeNu && abs(z - sp.zK) < 3) { valZ = min(valZ, neusZ(level, sp) - 0.9); camZ = valZ + 1.5; }
+    }
   }
 
   // --- hindernissen: rijdende wagens, wielen, geraakte bomen en blokken
   function schudHindernissen(t, dt = 0) {
-    const { lagen, wagens, balken, blokken, pad } = w;
+    const { lagen, wagens, balken, blokken, munten, pad } = w, alles = !dt;   // alles: na een herstart ook wat buiten beeld is
     for (const [id, s] of geraakt) geraakt.set(id, s + dt);
+    for (const s of gevlucht.values()) s.t += dt;
     if (lagen.wagen) for (let i = 0; i < wagens.length; i++) {
-      const o = wagens[i], x = wagenX(o, t), r = geraakt.get(o.id), tril = r === undefined ? 0 : 0.09 * exp(-r * 5) * sin(r * 45);
+      const o = wagens[i], x = w.mid(o) + wagenX(o, t), r = geraakt.get(o.id), tril = r === undefined ? 0 : 0.09 * exp(-r * 5) * sin(r * 45);
       pad.matrix(o.z, x, 0.02, m1); if (tril) m1.multiply(m2.makeRotationZ(tril)); lagen.wagen.zet(i, m1);
       for (let k = 0; k < 4; k++) { m2.makeRotationZ(-x / 0.3).setPosition(k & 1 ? 0.62 : -0.62, 0.4, k & 2 ? 0.6 : -0.6); lagen.wiel.zet(i * 4 + k, m3.multiplyMatrices(m1, m2)); }
       const g = gloed.geometry.attributes, j = zwaai0 + i; v1.set(0.45, 2.85, 0.3).applyMatrix4(m1); g.position.setXYZ(j, v1.x, v1.y, v1.z); g.aM.setX(j, rustig ? 2 : 1 + 2.6 * Math.pow(max(0, sin(t * 6 + i)), 3)); g.position.needsUpdate = g.aM.needsUpdate = true;
     }
-    for (const { strooi: q, dier } of w.dieren) for (let i = max(0, q.i0 - 2); i < min(q.n, q.i1 + 2); i++) zetDier(q, i, dier, t);
+    for (const { strooi: q, dier } of w.dieren) for (let i = alles ? 0 : max(0, q.i0 - 2); i < (alles ? q.n : min(q.n, q.i1 + 2)); i++) zetDier(q, i, dier, t);
+    if (lagen.munt) for (let q = lagen.munt, i = alles ? 0 : max(0, q.i0); i < (alles ? q.n : q.i1); i++) {   // losse munten draaien; geplukt = weg
+      const o = munten[i];
+      if (geplukt.has(o.id)) { q.zet(i, NUL); continue; }
+      pad.matrix(o.z, w.mid(o) + o.lijn * I.lijn, MUNT_H + (rustig ? 0 : 0.07 * sin(tijd * 4 + o.id)), m1); q.zet(i, m1.multiply(m2.makeRotationY(tijd * (rustig ? 1.2 : 3.4) + o.id)));
+    }
     if (lagen.balk) for (let i = 0; i < balken.length; i++) {    // geraakte boom zwaait open
       const r = geraakt.get(balken[i].id); if (r === undefined && dt) continue;
-      pad.matrix(balken[i].z, 0, 0, m1); if (r !== undefined) { const h = 1.35 * (1 - exp(-r * 7) * cos(r * 9)); m1.multiply(m2.makeTranslation(-4.8, 0, 0)).multiply(m2.makeRotationY(h)).multiply(m2.makeTranslation(4.8, 0, 0)); }
+      pad.matrix(balken[i].z, w.mid(balken[i]), 0, m1); if (r !== undefined) { const h = 1.35 * (1 - exp(-r * 7) * cos(r * 9)); m1.multiply(m2.makeTranslation(-4.8, 0, 0)).multiply(m2.makeRotationY(h)).multiply(m2.makeTranslation(4.8, 0, 0)); }
       lagen.balk.zet(i, m1);
     }
     if (lagen.blok) for (let i = 0; i < blokken.length; i++) {
       const { o, l } = blokken[i], r = geraakt.get(o.id); if (r === undefined && dt) continue;
-      pad.matrix(o.z, l * I.lijn, 0, m1); if (r !== undefined && abs(raakX(o.id) - l * 3) < 1.6) m1.multiply(m2.makeScale(1 + 0.2 * min(1, r * 6), max(0.12, 1 - r * 7), 1 + 0.2 * min(1, r * 6)));
+      const x = w.mid(o) + l * I.lijn;
+      pad.matrix(o.z, x, 0, m1); if (r !== undefined && abs(raakX(o.id) - x) < 1.6) m1.multiply(m2.makeScale(1 + 0.2 * min(1, r * 6), max(0.12, 1 - r * 7), 1 + 0.2 * min(1, r * 6)));
       lagen.blok.zet(i, m1);
     }
   }
   // Dier in zijn looprichting; aan het eind van de ronde draait het via de speler om. Geraakt: het springt op en draait een rondje.
   const mD = new THREE.Matrix4(), eD = new THREE.Euler();
   function zetDier(q, i, dier, t) {
-    const { o, d, heup } = q.items[i], fase = 2 * PI * t / o.P, snel = sin(fase), r = geraakt.get(o.id), u = r === undefined ? 1 : min(1, r / 0.8);
-    const stap = t * (dier === 'rendier' ? 13 : dier === 'ijsbeer' ? 8 : 11) + d[1] * 2, loop = min(1, abs(snel) * 1.8);
+    const { o, d, heup } = q.items[i], fase = 2 * PI * t / o.P, r = geraakt.get(o.id), u = r === undefined ? 1 : min(1, r / 0.8);
+    const vl = gevlucht.get(o.id), weg = vl ? vl.t : 0;
+    if (vl ? weg > 1.4 : verjaagd?.has(o.id)) { q.zet(i, NUL); return; }   // weggejaagd: uit beeld
+    const snel = vl ? vl.kant : sin(fase);                    // op de vlucht: voluit naar de kant
+    const stap = (vl ? tijd * 1.6 : t) * (dier === 'rendier' ? 13 : dier === 'ijsbeer' ? 8 : 11) + d[1] * 2, loop = min(1, abs(snel) * 1.8);
     let hop = 0, kantel = 0, duik = 0;
     if (dier === 'pinguin') { kantel = sin(stap) * 0.17 * loop; hop = abs(cos(stap)) * 0.05 * loop; }
     else if (dier === 'zeehond') { hop = abs(sin(stap * 0.5)) * 0.13 * loop; duik = cos(stap) * 0.09 * loop; }
     else if (dier === 'rendier') { hop = abs(sin(stap)) * 0.12 * loop; duik = cos(stap) * 0.05 * loop; }
     else hop = abs(sin(stap)) * 0.05 * loop;
-    hop += 1.7 * sin(u * PI);
-    w.pad.matrix(o.z - d[1], wagenX(o, t) + d[0], hop, m1);
-    m1.multiply(mD.makeRotationFromEuler(eD.set(duik, o.s * PI / 2 * Math.tanh(snel * 3) + 2 * PI * u, kantel, 'YXZ')));
-    m1.multiply(mD.makeScale(d[2], d[2], d[2]));
+    hop += 1.7 * sin(u * PI) + (vl ? 1.2 * sin(min(1, weg / 0.4) * PI) : 0);
+    const ren = max(0, weg - 0.15), maat = d[2] * (1 - glad(1.05, 1.4, weg));
+    w.pad.matrix(o.z - d[1] + ren * 5, (vl ? vl.x + vl.kant * ren * (9 + abs(d[1]) * 2) : w.mid(o) + wagenX(o, t)) + d[0], hop, m1);
+    m1.multiply(mD.makeRotationFromEuler(eD.set(duik, (vl ? vl.kant * 1.25 : o.s * Math.tanh(snel * 3) * PI / 2) + 2 * PI * u, kantel, 'YXZ')));
+    m1.multiply(mD.makeScale(maat, maat, maat));
     if (heup) m1.multiply(mD.makeTranslation(heup[0], heup[1], heup[2])).multiply(m2.makeRotationX(sin(stap + heup[3]) * (dier === 'rendier' ? 0.65 : 0.42) * loop));
     q.zet(i, m1);
   }
   const raakX = () => oudeX;
-  const bovenKloof = z => { for (const o of level.objecten) if (o.soort === 'schans' && z > o.z && z < o.z + level.b) return true; return false; };
+  // Portalen met pijlen en kruisen staan er alleen voor de eigen route (of de gewone baan); vóór de keuze voor beide routes.
+  function toonWijzers() {
+    if (bordRoute === routeNu) return; bordRoute = routeNu;
+    for (const s of w.wijzers) { if (!s.rust) s.rust = s.bron.slice(); for (let i = 0; i < s.n; i++) { const r = s.items[i].route; s.zet(i, r && routeNu && r !== routeNu ? NUL : m1.fromArray(s.rust, i * 16)); } }
+  }
+  const bovenKloof = z => { for (const k of w.kloven) if (z > k[0] && z < k[1]) return true; return false; };
 
   function tekenWegwijzers(z, v) {
     const s = U.uStrook.value.set(-99, -99, -99, -99), p = U.uPijl.value.set(-99, -99, -99, -99); let a = 0, b = 0;
-    for (const o of w.balken) if (o.z > z - 3 && a < 2) { if (a++) { s.z = o.z - 0.8 * v; s.w = o.z - 0.2 * v; } else { s.x = o.z - 0.8 * v; s.y = o.z - 0.2 * v; } }
-    for (const o of w.stuur) if (o.z > z - 3 && b < 2) {
-      let van = o.z - 1.7 * v; for (const q of level.objecten) if (q.z < o.z) van = max(van, q.z + (q.soort === 'schans' ? 1.75 * v : 2));   // vanaf het vorige object
-      const L = b ? U.uLijnB.value : U.uLijnA.value, vrij = o.s || 9;
-      L.set(vrij === 9 ? +!o.lijnen.includes(-1) : +(vrij === -1), vrij === 9 ? +!o.lijnen.includes(0) : 0, vrij === 9 ? +!o.lijnen.includes(1) : +(vrij === 1));
-      if (b++) { p.z = van; p.w = o.z - 2; } else { p.x = van; p.y = o.z - 2; }
+    U.uRoute.value = routeNu;
+    for (const o of w.balken) if (o.z > z - 3 && a < 2 && mijn(o)) { if (a++) { s.z = o.z - 0.8 * v; s.w = o.z - 0.2 * v; } else { s.x = o.z - 0.8 * v; s.y = o.z - 0.2 * v; } }
+    for (const o of w.stuur) if (o.z > z - 3 && b < 2 && mijn(o) && !verjaagd?.has(o.id)) {
+      let van = o.z - 1.7 * v; for (const q of level.objecten) if (q.z < o.z && mijn(q)) van = max(van, q.z + (q.soort === 'schans' ? 1.75 * v : 2));   // vanaf het vorige object op de eigen route
+      const L = b ? U.uLijnB.value : U.uLijnA.value, tot = o.z - (o.soort === 'schans' ? I.schansAanloop + 0.5 : 2);   // smalle schans: pijlen tot de aanloop
+      L.set(open(o, -1), open(o, 0), open(o, 1));
+      if (b++) { p.z = van; p.w = tot; } else { p.x = van; p.y = tot; }
     }
   }
 
@@ -340,23 +382,37 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     kantel.rotation.set(stamp + saltoHoek, -gier, -hang * 0.85 + wb, 'YXZ');
     const dr = saltoHoek ? 0.75 * (1 - cos(saltoHoek)) * 0.5 + 0.25 * abs(sin(saltoHoek)) : 0; kantel.position.set(0, dr + (saltoHoek ? 0 : 0.0), saltoHoek ? sin(saltoHoek) * -0.4 : 0);
     slee.userData.chassis.position.y = veer; rijder.groep.position.set(0, veer * 1.25, 0); rijder.groep.rotation.set(0, 0, 0); sleeHouder.position.set(0, 0, 0); sleeHouder.rotation.set(0, 0, 0);
-    const h = POSE; h.hang = hang * 0.75 + wb * 0.6; h.hurk = klem(hurk); h.armen = armen; h.terug = terug; h.sta = sta; h.tijd = tijd; h.onrust = onrust; h.kijk = gier * -1.1; h.vaart = vaart;
+    werp = max(0, werp - dt / 0.45);
+    const h = POSE; h.werp = werp; h.hang = hang * 0.75 + wb * 0.6; h.hurk = klem(hurk); h.armen = armen; h.terug = terug; h.sta = sta; h.tijd = tijd; h.onrust = onrust; h.kijk = gier * -1.1; h.vaart = vaart;
     hoop.visible = false;
     if (val) {                         // tuimelen en in de sneeuwhoop belanden
-      valT += dt; const u = klem(valT / 0.75), z0 = mix(s.z, valZ, glad(0.4, 1, u)), boog = sin(u * PI) * 0.9;
-      pad.matrix(z0, valX, 0, m1); m1.decompose(figuur.position, figuur.quaternion, figuur.scale); kantel.rotation.set(0, 0, 0); kantel.position.set(0, 0, 0);
+      valT += dt; const u = klem(valT / 0.75), z0 = mix(min(s.z, valZ), valZ, glad(0.4, 1, u)), boog = sin(u * PI) * 0.9;
+      pad.matrix(z0, valX, w.H(z0, valX), m1); m1.decompose(figuur.position, figuur.quaternion, figuur.scale); kantel.rotation.set(0, 0, 0); kantel.position.set(0, 0, 0);   // w.H: naast de piste ligt de sneeuw hoger
       const e = 1 - (1 - u) * (1 - u);
       sleeHouder.position.set(1.25 * e, boog * 0.6 + 0.42 * e, -0.5 * e); sleeHouder.rotation.set(-0.5 * e, e * (2 * PI + 0.7), 1.25 * e, 'YXZ');
       rijder.groep.position.set(-0.25 * e, boog + 0.12 * e, -0.1 * e); rijder.groep.rotation.set(-2 * PI * e + 0.12 * e, 0.35 * e, 0.12 * e * sin(tijd * 5)); h.armen = e * 0.9; h.sta = 0; h.hurk = 0; h.kijk = 0.5 * sin(tijd * 3) * e; h.vaart = 0;
-      hoop.visible = true; pad.matrix(valZ, valX - 0.2, 0, m2); m2.decompose(hoop.position, hoop.quaternion, hoop.scale); hoop.scale.setScalar(glad(0.35, 0.95, u) * 1.02 + 0.001);
+      hoop.visible = true; pad.matrix(valZ, valX - 0.2, w.H(valZ, valX - 0.2), m2); m2.decompose(hoop.position, hoop.quaternion, hoop.scale); hoop.scale.setScalar(glad(0.35, 0.95, u) * 1.02 + 0.001);
       if (u > 0.5 && u < 0.62) spuit(valZ, valX, 0, 7, 3, 1);
     }
     rijder.houding(h);
 
     // schaduw blijft op de piste; boven de kloof alleen de landingsring
-    const boven = bovenKloof(zz); schim.visible = !boven && !val; ring.visible = false;
+    const over = s.lucht?.over || 0;   // vlucht naar de andere route: onder de slee ligt bos, de ring ligt op de landingsplek
+    const boven = bovenKloof(zz) || !!over; schim.visible = !boven && !val; ring.visible = false;
     if (schim.visible) { pad.matrix(zz, s.x, 0.02 + (lucht1 ? 0 : s.h), m2); m2.decompose(schim.position, schim.quaternion, schim.scale); const f = klem(s.h / 4), r = lucht1 ? 1 + f * 0.7 : 1; if (!lucht1 && s.h > 0.01) schim.rotateX(Math.atan2(I.schansLip, I.schansAanloop)); schim.scale.set(1.25 * r, 1, 2.5 * r); schim.material.uniforms.uS.value = lucht1 ? mix(0.5, 0.26, f) : 0.5; schim.material.uniforms.uZ.value = lucht1 ? 0.4 + 0.6 * f : 0; }
-    if (s.lucht?.soort === 'schans') { const zl = s.z + (1 - s.lucht.u) * I.schansDuur * s.v; ring.visible = true; pad.matrix(zl, s.x, 0.04, m2); m2.decompose(ring.position, ring.quaternion, ring.scale); ring.scale.set(2.3, 1, 3.2); ring.material.uniforms.uT.value = rustig ? 0.5 : 0.5 + 0.5 * sin(tijd * 9); ring.material.uniforms.uA.value = klem(s.lucht.u * 6) * 0.9; }
+    if (s.lucht?.soort === 'schans') {
+      const u = s.lucht.u, zl = s.z + (1 - u) * I.schansDuur * s.v, xl = over ? s.x - over * ((1 - 2 * u * u * (3 - 2 * u)) * pad.uitwijk(s.z) + pad.uitwijk(zl)) : s.x;
+      ring.visible = true; pad.matrix(zl, xl, 0.04, m2); m2.decompose(ring.position, ring.quaternion, ring.scale); ring.scale.set(2.3, 1, 3.2); ring.material.uniforms.uT.value = rustig ? 0.5 : 0.5 + 0.5 * sin(tijd * 9); ring.material.uniforms.uA.value = klem(s.lucht.u * 6) * 0.9;
+    }
+    // sneeuwbal: boogje van de hand naar het dier, met een sliert sneeuw
+    const B = s.bal; bal.visible = !!B && !val;
+    if (bal.visible) {
+      if (balO?.id !== B.id) balO = level.objecten.find(q => q.id === B.id) || null;
+      pad.punt(zz + 0.4, s.x + 0.3, s.h + 1.45, v2);
+      if (balO) pad.punt(balO.z, w.mid(balO) + wagenX(balO, s.t), 0.75, v3); else pad.punt(zz + 14, s.x, 0.75, v3);
+      const ver = v2.distanceTo(v3); bal.position.lerpVectors(v2, v3, B.u); bal.position.y += (0.5 + 0.05 * ver) * sin(B.u * PI); bal.rotation.x = tijd * 20;
+      if (dt > 0) deel(bal.position.x + w2(0.08), bal.position.y + w2(0.08), bal.position.z + w2(0.08), w2(0.6), 0.4, w2(0.6), 0.28, 0.13, sBuf, 0.7, SPUIT);
+    }
 
     // sporen
     if (inRit && !val && zz - spoorZ > 0.42) {
@@ -378,7 +434,11 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     oudeX = s.x; oudeH = s.h;
   }
   const LIJN = {};
-  const POSE = { hang: 0, hurk: 0, armen: 0, terug: 0, sta: 0, tijd: 0, onrust: 0, kijk: 0, vaart: 0 };
+  const POSE = { hang: 0, hurk: 0, armen: 0, terug: 0, sta: 0, tijd: 0, onrust: 0, kijk: 0, vaart: 0, werp: 0 };
+  // Kaart: de camera volgt een route die doorloopt, niet het bos op de middellijn.
+  const kaartX = z => { for (const sp of level.splitsingen ?? []) if (z > sp.zA && z < sp.zE) return (sp.dood ? -sp.dood : sp.goud) * w.pad.uitwijk(z); return 0; };
+  let tNu = 0, zijX = 0;                // rijtijd en dwarspositie van het beeld (voor de schaduwkaart)
+  let camZ = Infinity; const CAMSTAAT = {};   // na een val in een doodlopend eind: verder dan camZ volgt de camera de slee niet
 
   function teken(state, dt, opt = {}) {
     const modus = opt.modus || 'rit', g = opt.gebied ?? level?.g ?? 0;
@@ -390,20 +450,22 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     maat(); meet(modus);
     const uTijd = rustig ? 4 : tijd; U.uTijd.value = rustig ? tijd * 0.4 : tijd; lucht.u.uTijd.value = uTijd;
     let z = 0, t = tijd, spel = modus === 'rit' || modus === 'start';
+    routeNu = spel ? state.route || 0 : 0; verjaagd = spel ? state.verjaagd || null : null; zijX = 0;
     sokkel.visible = modus === 'winkel'; sporen.visible = spel; figuur.visible = modus !== 'kaart'; rijder.groep.visible = modus !== 'winkel';
     if (spel) {
-      z = state.z; t = state.t;
+      z = state.z; t = tNu = state.t;
       if (oudeStatus !== 'start' && state.status === 'start') herstel();
       oudeStatus = state.status;
       tekenSlee(state, dt, klem(opt.trek || 0));
-      stapCamera(cam, state, dt, { rustig });
-      camera.position.set(cam.positie.x, cam.positie.y, cam.positie.z); v1.set(cam.kijkpunt.x, cam.kijkpunt.y, cam.kijkpunt.z); camera.fov = cam.beeldhoek;
+      if (state.z > camZ) { Object.assign(CAMSTAAT, state).z = camZ; stapCamera(cam, CAMSTAAT, dt, { rustig }); } else stapCamera(cam, state, dt, { rustig });
+      camera.position.set(cam.positie.x, cam.positie.y, cam.positie.z); v1.set(cam.kijkpunt.x, cam.kijkpunt.y, cam.kijkpunt.z); camera.fov = cam.beeldhoek; zijX = cam.x;
       if (feest) { confT -= dt; if (confT <= 0) { confT = 0.05; for (const k of [-1, 1]) { w.pad.punt(state.z + 9, k * 5, 1.4, v2); for (let i = 0; i < 2; i++) deel(v2.x, v2.y, v2.z, -k * (1 + Math.random() * 5), 6 + Math.random() * 5, w2(3), 1.6 + Math.random(), 0.17, FEEST[floor(Math.random() * 6)], 1, SNIPPER, Math.random() * 6); } } }
     } else {
-      schim.visible = modus === 'winkel'; ring.visible = hoop.visible = koorden[0].visible = koorden[1].visible = false; oudeStatus = '';
+      schim.visible = modus === 'winkel'; ring.visible = hoop.visible = bal.visible = koorden[0].visible = koorden[1].visible = false; oudeStatus = '';
       if (modus === 'kaart') {
         kaartT += dt * (rustig ? 3 : 6.5); z = 14 + kaartT % max(40, level.lengte - 70);
-        w.pad.punt(z - 9, 1.5 * sin(kaartT * 0.03), 6.4, camera.position); w.pad.punt(z + 22, 0, 1.2, v1); camera.fov = 56;
+        zijX = kaartX(z);
+        w.pad.punt(z - 9, kaartX(z - 9) + 1.5 * sin(kaartT * 0.03), 6.4, camera.position); w.pad.punt(z + 22, kaartX(z + 22), 1.2, v1); camera.fov = 56;
       } else {                         // winkel: echte slee op een ijssokkel, zelfde licht als op de baan
         const zw = 14; z = zw; w.pad.punt(zw, 0, 0.42, figuur.position); figuur.quaternion.identity(); figuur.rotation.y = tijd * (rustig ? 0.25 : 0.55) + 2.4; kantel.rotation.set(0, 0, 0); kantel.position.set(0, 0, 0); sleeHouder.position.set(0, 0, 0); sleeHouder.rotation.set(0, 0, 0); slee.userData.chassis.position.y = 0;
         sokkel.position.copy(figuur.position); schim.position.copy(figuur.position); schim.position.y += 0.015; schim.quaternion.copy(figuur.quaternion); schim.scale.set(1.3, 1, 2.5); schim.material.uniforms.uS.value = 0.45; schim.material.uniforms.uZ.value = 0.2;
@@ -413,11 +475,11 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     camera.aspect = breed / hoog; camera.updateProjectionMatrix(); camera.lookAt(v1); camera.updateMatrixWorld();
     uSchaal.value = hoog * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * PI / 360));
     // rook van de ijswagens, nooit aan de kant van de veilige lijn
-    rookT -= dt; if (rookT <= 0 && dt > 0) { rookT = 0.11; for (const o of w.wagens) if (o.z > z - 4 && o.z < z + 85) { w.pad.punt(o.z, wagenX(o, t) - 0.6, 3.15, v2); deel(v2.x, v2.y, v2.z, -o.s * 0.5 + w2(0.15), 0.9, w2(0.2), 1.3, 0.22, GRIJS, 0.42, ROOK); } }
+    rookT -= dt; if (rookT <= 0 && dt > 0) { rookT = 0.11; for (const o of w.wagens) if (o.z > z - 4 && o.z < z + 85) { w.pad.punt(o.z, w.mid(o) + wagenX(o, t) - 0.6, 3.15, v2); deel(v2.x, v2.y, v2.z, -o.s * 0.5 + w2(0.15), 0.9, w2(0.2), 1.3, 0.22, GRIJS, 0.42, ROOK); } }
     werkDeeltjes(dt);
     schudHindernissen(t, dt || 1e-9);
     if (feest && w.poppen) springPoppen();
-    tekenWegwijzers(z, spel && state.vast ? state.vast : level.b);
+    tekenWegwijzers(z, spel && state.vast ? state.vast : level.b); toonWijzers();
     for (const s of w.strooi) s.werk(z);
     if (w.beweeg) w.beweeg(tijd);
     for (const c of w.terrein.children) if (c.userData.z) c.visible = c.userData.z[0] < z + 215 && c.userData.z[1] > z - 14;
@@ -426,7 +488,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     bakens[level.g].position.set(0, 4 - 6 * klem(z / level.lengte), -mix(265, 190, klem(z / level.lengte)));
     // schaduwkaart volgt in hele texels, zodat schaduwranden niet trillen
     if (zon.castShadow) {
-      w.pad.punt(modus === 'winkel' ? z : z + 11, 0, 0, v2); const px = 34 / 1024, a = v2.dot(zonX), b = v2.dot(zonY); v2.addScaledVector(zonX, Math.round(a / px) * px - a).addScaledVector(zonY, Math.round(b / px) * px - b);
+      w.pad.punt(modus === 'winkel' ? z : z + 11, zijX, 0, v2); const px = 34 / 1024, a = v2.dot(zonX), b = v2.dot(zonY); v2.addScaledVector(zonX, Math.round(a / px) * px - a).addScaledVector(zonY, Math.round(b / px) * px - b);
       zon.target.position.copy(v2); zon.position.copy(v2).addScaledVector(zonR, 55);
     } else { zon.target.position.set(0, 0, 0); zon.position.copy(zonR); }
     vlokken.material.uniforms.uT.value = tijd; vlokken.material.uniforms.uCam.value.copy(camera.position);

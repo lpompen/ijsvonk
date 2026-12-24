@@ -1,4 +1,4 @@
-// Invoer (spec §4). maakKern is de pure logica (ontwerp-pt, testbaar in node); maakInvoer koppelt die aan de DOM.
+// Invoer (spec 1.0 §4, 2.0 §5). maakKern is de pure logica (ontwerp-pt, testbaar in node); maakInvoer koppelt die aan de DOM.
 // De regels voor sturen tijdens een wissel en voor springen in de lucht staan in sim.js; hier alleen: welke nieuwe druk is er.
 import { I } from './config.js';
 
@@ -10,11 +10,12 @@ export const schaalVan = (breed, hoog) => Math.min(breed / VLAK.b, hoog / VLAK.h
 export const kracht = afstand => Math.min(1, Math.max(0, afstand) / I.trekVol);
 export const opSlee = (dx, dy) => Math.abs(dx) <= PAK.b / 2 && Math.abs(dy) <= PAK.h / 2;
 
-const TOETS = { ArrowLeft: 'links', ArrowRight: 'rechts', ArrowUp: 'spring', ' ': 'spring' };
+const TOETS = { ArrowLeft: 'links', ArrowRight: 'rechts', ArrowUp: 'spring', ' ': 'spring', ArrowDown: 'gooi', b: 'gooi', B: 'gooi' };
 
 export function maakKern() {
   let trekVinger = null, beginY = 0, afstand = 0, start = null;
-  const druk = { links: false, rechts: false, spring: false };
+  const druk = { links: false, rechts: false, spring: false, gooi: false };
+  const leeg = () => { druk.links = druk.rechts = druk.spring = druk.gooi = false; };
   const vingers = new Set();       // vingers die al een knop gaven: pas na loslaten opnieuw
   const laatKoordLos = () => { trekVinger = null; afstand = 0; };
   return {
@@ -51,14 +52,14 @@ export function maakKern() {
     // Geeft de nieuwe drukken voor precies één simulatiestap en wist ze.
     neem() {
       const uit = { start, ...druk };
-      start = null; druk.links = druk.rechts = druk.spring = false;
+      start = null; leeg();
       return uit;
     },
-    wis() { laatKoordLos(); start = null; vingers.clear(); druk.links = druk.rechts = druk.spring = false; },
+    wis() { laatKoordLos(); start = null; vingers.clear(); leeg(); },
   };
 }
 
-// knoppen: {links, rechts, spring}; magStart/magRijden: () => boolean; opPak: () => void.
+// knoppen: {links, rechts, spring, gooi}; magStart/magRijden: () => boolean; opPak: () => void.
 export function maakInvoer({ canvas, knoppen, magStart, magRijden, opPak }) {
   const kern = maakKern();
   const schaal = () => schaalVan(window.innerWidth, window.innerHeight);

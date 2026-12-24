@@ -2,12 +2,16 @@
 // Wereldassen zoals three.js: x = rechts, y = omhoog, vooruit = -z.
 // hoek = koers (rad, + is naar rechts; een object dat naar -z kijkt krijgt rotation.y = -hoek).
 // kromming = koersverandering per meter (+ = bocht naar rechts). helling = rad, negatief is bergaf.
-import { mulberry32 } from './levels.js';
+import { mulberry32, uitwijk, tempo } from './levels.js';
 import { I } from './config.js';
 
 const STAP = 0.5; // m tussen de punten van de tabel
 const RECHT = 15; // eerste en laatste meters recht
 const VERDER = 340; // zoveel meter bestaat er na de finish
+const HALF = 4.6; // halve pistebreedte
+const NEUS = 1.6; // halve breedte van de punt van het bos op het keuzepunt
+const EIND = 6; // zoveel meter achter de schans houdt een doodlopende piste op
+const HOOGST = 3.2; // m: zoveel ligt een route hooguit boven of onder de middellijn
 // Per gebied: grootste koers (rad), krapste bochtstraal (m), daling, glooiing en extra steilte bij een turbo.
 const VORM = [
   { koers: 0.5, straal: 60, daling: 0.17, golf: 0.035, steil: 0.1 },
@@ -17,12 +21,16 @@ const VORM = [
 ];
 const klem = (v, a, b) => Math.max(a, Math.min(b, v));
 const vloei = (u) => { const t = klem(u, 0, 1); return t * t * (3 - 2 * t); };
+// Zoveel keer de gewone daling bij tempo f (spec 2.0 §2): 1,3 is zichtbaar steiler, 0,8 zichtbaar vlakker.
+const steilte = (f) => 1 + (f > 1 ? 1.7 : 2.2) * (f - 1);
+// Zo lang is de baan recht na een schans: de vlucht op een steil stuk (tempo 1,3) plus uitloop.
+const vlucht = (level) => I.schansDuur * level.b * 1.3;
 
 // Bochten {van, lengte, draai}: om en om links en rechts, nooit op een schans of tijdens de schansvlucht.
 export function bochten(level) {
   const { koers, straal } = VORM[level.g], rnd = mulberry32(9000 + level.n * 131), uit = [];
   const recht = level.objecten.filter((o) => o.soort === 'schans')
-    .map((o) => [o.z - 2 * I.schansAanloop, o.z + I.schansDuur * level.b + 5]);
+    .map((o) => [o.z - 2 * I.schansAanloop, o.z + vlucht(level) + 5]);
   const vakken = [];
   let van = RECHT;
   for (const [a, b] of recht) { vakken.push([van, a]); van = b; }
@@ -43,8 +51,8 @@ export function bochten(level) {
 
 function maakTabel(level) {
   const v = VORM[level.g], b = bochten(level), n = Math.ceil((level.lengte + VERDER) / STAP) + 2;
-  const vlak = level.objecten.filter((o) => o.soort === 'schans').map((o) => [o.z - 8, o.z + I.schansDuur * level.b + 2]);
-  const T = { n, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n), hoek: new Float64Array(n), krom: new Float64Array(n), daal: new Float64Array(n) };
+  const vlak = level.objecten.filter((o) => o.soort === 'schans').map((o) => [o.z - 8, o.z + vlucht(level) + 2]);
+  const T = { n, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n), hoek: new Float64Array(n), krom: new Float64Array(n), daal: new Float64Array(n), links: new Float64Array(n), rechts: new Float64Array(n) };
   const trap = (z, a, e, rand) => vloei((z - a) / rand) * vloei((e - z) / rand);
   for (let i = 0; i < n; i++) {
     const z = i * STAP;
@@ -57,12 +65,22 @@ function maakTabel(level) {
     for (const t of level.turbos ?? []) steil = Math.max(steil, trap(z, t.z + 2, t.z + 2.1 * level.b, 9));
     for (const [a, e] of vlak) rustig = Math.max(rustig, trap(z, a - 10, e + 10, 10));
     T.hoek[i] = hoek; T.krom[i] = krom;
-    T.daal[i] = -(v.daling + v.steil * steil + v.golf * vloei((z - RECHT) / 30) * (1 - steil) * (1 - rustig) * Math.sin(z / 15 + level.n));
+    const f = tempo(level, z, 0), eigen = Math.abs(f - 1) / 0.3; // op een helling geen glooiing: de helling zelf moet te zien zijn
+    T.daal[i] = -klem(v.daling * steilte(f) + v.steil * steil + v.golf * vloei((z - RECHT) / 30) * (1 - steil) * (1 - rustig) * (1 - klem(eigen, 0, 1)) * Math.sin(z / 15 + level.n), 0.06, 0.37);
     if (i) {
       const m = (hoek + T.hoek[i - 1]) / 2;
       T.x[i] = T.x[i - 1] + STAP * Math.sin(m); T.z[i] = T.z[i - 1] + STAP * Math.cos(m);
       T.y[i] = T.y[i - 1] + (STAP * (T.daal[i] + T.daal[i - 1])) / 2;
     }
+  }
+  // Eigen hoogteverloop per route tussen zB en zC: het verschil in daling opgeteld, het restverschil lineair weggewerkt,
+  // zodat de routes op gelijke hoogte uit elkaar gaan en weer samenkomen.
+  for (const sp of level.splitsingen ?? []) for (const [route, h] of [[-1, T.links], [1, T.rechts]]) {
+    const a = Math.ceil(sp.zB / STAP), e = Math.min(n - 1, Math.floor(sp.zC / STAP));
+    let som = 0, top = 0;
+    for (let i = a; i <= e; i++) { som += STAP * T.daal[i] * (steilte(tempo(level, i * STAP, route)) - 1); h[i] = som; }
+    for (let i = a; i <= e; i++) { h[i] -= (som * (i - a)) / (e - a); top = Math.max(top, Math.abs(h[i])); }
+    if (top > HOOGST) for (let i = a; i <= e; i++) h[i] *= HOOGST / top;
   }
   return T;
 }
@@ -82,10 +100,40 @@ export function middellijn(level, z, uit = {}) {
   return uit;
 }
 
+// Deel (0..1) van de rechter route in de hoogte op dwarspositie x: over het bos tussen de routes vloeit links over in rechts.
+export const mengRoute = (x) => vloei(0.5 + x / (2 * (I.routeUit - HALF)));
+// Dwarspositie ten opzichte van de dichtstbijzijnde route (u = uitwijk): daarmee ligt elke route los in de schuine bocht.
+export const lokaal = (x, u) => x - u * klem(x / Math.max(u - 5, 1), -1, 1);
+
+// Extra hoogte van de piste op (z, x) ten opzichte van de middellijn: elke route heeft zijn eigen verloop (spec 2.0 §6).
+export function routeHoogte(level, z, x = 0) {
+  const T = tabel(level), s = klem(z / STAP, 0, T.n - 1.001), i = Math.floor(s), f = s - i;
+  const l = T.links[i] + (T.links[i + 1] - T.links[i]) * f, r = T.rechts[i] + (T.rechts[i + 1] - T.rechts[i]) * f;
+  return l === r ? l : l + (r - l) * mengRoute(x);
+}
+
+// Afstand (m) van (z, x) tot de rand van de dichtstbijzijnde piste; <= 0 is op de piste (spec 2.0 §6).
+// In een splitsing liggen er twee pistes met bos ertussen; een doodlopende route houdt EIND m achter zijn schans op.
+export function buiten(level, z, x) {
+  const ax = Math.abs(x);
+  for (const sp of level.splitsingen ?? []) {
+    if (z <= sp.zA || z >= sp.zE) continue;
+    const u = uitwijk(level, z), eind = sp.zD + EIND;
+    if (sp.dood && z > eind) {
+      const ander = Math.abs(x + sp.dood * u) - HALF; // de route die doorloopt
+      return ander <= 0 ? ander : Math.min(ander, Math.hypot(Math.max(0, Math.abs(x - sp.dood * u) - HALF), z - eind));
+    }
+    // Het bos begint als een punt waar de slee op de binnenste lijn (I.lijn naast het routemidden) er nog net langs kan.
+    const bos = Math.max(u - HALF, Math.min(NEUS, u - I.lijn - 0.7));
+    return Math.max(ax - u - HALF, bos - ax);
+  }
+  return ax - HALF;
+}
+
 const lijnpunt = {};
 export function naarWereld(level, z, x = 0, h = 0, uit = {}) {
   const m = middellijn(level, z, lijnpunt);
-  uit.x = m.x + x * Math.cos(m.hoek); uit.y = m.y + h; uit.z = -(m.vooruit - x * Math.sin(m.hoek));
+  uit.x = m.x + x * Math.cos(m.hoek); uit.y = m.y + h + routeHoogte(level, z, x); uit.z = -(m.vooruit - x * Math.sin(m.hoek));
   uit.hoek = m.hoek; uit.helling = m.helling; uit.kromming = m.kromming;
   return uit;
 }

@@ -27,6 +27,12 @@ export const I = Object.freeze({
   turboStappen: 96, // 1,6 s
   turboExtra: 0.45, // 45% sneller
   turboBreedte: 1.4, // m naast het midden van de strook
+  routeUit: 8, // m: zover ligt het midden van een route naast de middellijn (spec 2.0 §1)
+  tempoRand: 8, // m vloeiende overgang aan het begin en eind van een helling
+  smal: 1.3, // m rond het lijnmidden: smalle schans en losse munt
+  muntHoogte: 1.6, // een losse munt pluk je tot deze hoogte
+  balVlucht: 0.3, // s van worp tot raak
+  balVan: 0.25, balTot: 2.2, // s vooruit: bereik van de sneeuwbal
 });
 
 export const basis = (g) => I.basisSnelheid + I.snelheidPerGebied * g;

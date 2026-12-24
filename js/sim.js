@@ -1,23 +1,26 @@
-// Simulatie (spec §4, §5, §13). Puur: vaste stappen van TIK, geen DOM, geen toeval, geen klok.
+// Simulatie (spec 1.0 §4, §5, §13; spec 2.0 §4). Puur: vaste stappen van TIK, geen DOM, geen toeval, geen klok.
 import { I, TIK } from './config.js';
-import { wagenX } from './levels.js';
+import { wagenX, uitwijk, tempo, veiligeLijn } from './levels.js';
 
 const SPRONG = Math.round(I.sprongDuur / TIK);
 const SCHANS = Math.round(I.schansDuur / TIK);
 const SALTO = Math.round(I.saltoDuur / TIK);
+const BAL = Math.round(I.balVlucht / TIK);
 const BUFFER = Math.round(0.15 / TIK); // springdruk vlak voor de landing wordt onthouden
+const vloei = (u) => u * u * (3 - 2 * u);
 
 export function nieuweRit(level) {
   return {
-    level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0,
+    level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0, route: 0,
     schilden: level.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
-    // intern
-    kracht: 0, vast: 0, weg: 0, turbosGehad: new Set(),
+    verjaagd: new Set(), bal: null, balKlaar: 1,
+    // intern; lx = dwarspositie binnen de eigen route (x zonder de uitwijk)
+    lx: 0, kracht: 0, vast: 0, weg: 0, turbosGehad: new Set(),
     wissel: null, stuurWacht: 0, sprongWacht: false, saltoWacht: false, saltoGehad: false, uit: 0,
   };
 }
 
-// Contactregel voor één object op het moment van kruisen (x, h, t op de kruising).
+// Contactregel voor één object op het moment van kruisen (x binnen de eigen route, h, t op de kruising).
 export function raakt(o, x, h, t) {
   if (o.soort === 'balk') return h <= I.balkHoogte;
   if (o.soort === 'blok') return h <= I.blokHoogte && o.lijnen.some((l) => Math.abs(x - l * I.lijn) <= I.blokBreedte);
@@ -26,9 +29,26 @@ export function raakt(o, x, h, t) {
   return false;
 }
 
-// Eerstvolgende schans waarvan de slee op de aanloop staat.
-const aanloop = (s) => s.level.objecten.find((o) => o.soort === 'schans' && !s.verwerkt.has(o.id)
-  && s.z >= o.z - I.schansAanloop && s.z < o.z);
+// Staat dit object (of deze turbostrook) op de route van de slee? Zonder `route` staat het op de gewone baan.
+export const opRoute = (s, o) => !o.route || o.route === s.route;
+
+// Het dier waar een sneeuwbal nu heen zou vliegen: het eerstvolgende op de eigen route, 0,25 tot 2,2 s vooruit.
+export function balDoel(s) {
+  const o = s.level.objecten.find((q) => q.soort === 'dier' && q.z > s.z && opRoute(s, q) && !s.verwerkt.has(q.id) && !s.verjaagd.has(q.id));
+  const tijd = o ? (o.z - s.z) / s.v : -1;
+  return tijd >= I.balVan && tijd <= I.balTot ? o : undefined;
+}
+
+const opLijn = (x, lijn) => Math.abs(x - lijn * I.lijn) <= I.smal;
+// Eerstvolgende schans waarvan de slee op de aanloop staat (een smalle schans alleen op zijn eigen lijn).
+const aanloop = (s) => s.level.objecten.find((o) => o.soort === 'schans' && !s.verwerkt.has(o.id) && opRoute(s, o)
+  && s.z >= o.z - I.schansAanloop && s.z < o.z && (o.lijn === undefined || opLijn(s.lx, o.lijn)));
+
+// x t.o.v. de middellijn. In de vlucht naar de andere route schuift de slee vloeiend van de oude kant (lucht.over) naar de nieuwe.
+function zetX(s) {
+  const L = s.lucht, kant = L?.over ? L.over * (1 - 2 * vloei(L.u)) : s.route;
+  s.x = kant * uitwijk(s.level, s.z) + s.lx;
+}
 
 function wissel(s, richting, meld) {
   const doel = s.lijnDoel + richting;
@@ -83,12 +103,22 @@ function spring(s, invoer, meld) {
   else if (s.lucht.n >= SPRONG - BUFFER) s.sprongWacht = true;
 }
 
+// Sneeuwbal: alleen met een geladen bal. Zonder dier in bereik gebeurt er niets en blijft de bal geladen.
+function gooi(s, invoer, meld) {
+  if (!invoer.gooi || s.balKlaar < 1) return;
+  const doel = balDoel(s);
+  if (!doel) return meld('mis');
+  s.bal = { id: doel.id, u: 0, n: 0 };
+  s.balKlaar = 0;
+  meld('worp', doel.id);
+}
+
 function beweeg(s, meld) {
   if (s.wissel) {
     const w = s.wissel;
     w.n++;
     const u = w.n / I.stuurStappen; // vloeiend op gang en tot stilstand
-    s.x = I.lijn * (w.van + (s.lijnDoel - w.van) * u * u * (3 - 2 * u));
+    s.lx = I.lijn * (w.van + (s.lijnDoel - w.van) * vloei(u));
     if (w.n >= I.stuurStappen) s.wissel = null;
   }
   const L = s.lucht;
@@ -110,9 +140,19 @@ function beweeg(s, meld) {
       meld('salto');
     }
   }
+  if (s.bal) {
+    s.bal.u = ++s.bal.n / BAL;
+    if (s.bal.n >= BAL) { // raak: het dier is weg (was de slee er al langs, dan gold de gewone botsing)
+      s.verjaagd.add(s.bal.id);
+      meld('raak', s.bal.id);
+      s.bal = null;
+    }
+  }
+  if (s.balKlaar < 1) s.balKlaar = Math.min(1, s.balKlaar + TIK / (s.level.balWacht ?? 10));
+  zetX(s);
 }
 
-// Factor op de snelheid: vlot erin (8 stappen), rustig eruit (30 stappen).
+// Factor op de snelheid: vlot erin (8 stappen), rustig eruit (30 stappen), maal het tempo van de helling.
 function versnelling(s) {
   // de klap van het elastiek loopt langzaam uit
   let f = 1 + s.level.lanceer * s.kracht * Math.max(0, 1 - s.stap / I.lanceerStappen);
@@ -122,11 +162,14 @@ function versnelling(s) {
     f += I.turboExtra * Math.min(1, n / 8, (I.turboStappen - n) / 30);
     if (n >= I.turboStappen) s.turbo = null;
   }
+  // In de vlucht naar de andere route loopt het tempo van de lip (f0) vloeiend over in dat van de nieuwe route.
+  const L = s.lucht, hier = tempo(s.level, s.z, s.route);
+  f *= L?.over ? L.f0 + (hier - L.f0) * vloei(L.u) : hier;
   s.v = s.vast * f;
   return f;
 }
 
-// Muteert state, geeft de events van deze stap. invoer = {start: null|k, links, rechts, spring} (nieuwe drukken).
+// Muteert state, geeft de events van deze stap. invoer = {start: null|k, links, rechts, spring, gooi} (nieuwe drukken).
 export function stapTik(state, invoer = {}) {
   const s = state;
   const events = [];
@@ -135,6 +178,14 @@ export function stapTik(state, invoer = {}) {
     s.einde = einde;
     s.status = 'uitglijden';
     meld(einde);
+  };
+  // true = dit was het laatste schild: de rit is verloren
+  const schade = (id) => {
+    s.schilden--;
+    meld('schade', id);
+    if (s.schilden > 0) return false;
+    eindig('verlies');
+    return true;
   };
 
   if (s.status === 'start') {
@@ -157,11 +208,12 @@ export function stapTik(state, invoer = {}) {
   if (s.status === 'rijdt') {
     stuur(s, invoer, meld);
     spring(s, invoer, meld);
+    gooi(s, invoer, meld);
   }
 
   // 2 z, x, h
   const oudZ = s.z;
-  const oudX = s.x;
+  const oudX = s.lx;
   const oudH = s.h;
   if (s.status === 'rijdt') {
     s.weg += versnelling(s); // in stappen op gewone snelheid
@@ -175,20 +227,40 @@ export function stapTik(state, invoer = {}) {
   }
 
   for (const t of s.level.turbos) {
-    if (t.z <= oudZ || t.z > s.z || s.turbosGehad.has(t.id)) continue;
+    if (t.z <= oudZ || t.z > s.z || s.turbosGehad.has(t.id) || !opRoute(s, t)) continue;
     s.turbosGehad.add(t.id);
-    if (s.h > 0.3 || Math.abs(s.x - t.lijn * I.lijn) > I.turboBreedte) continue;
+    if (s.h > 0.3 || Math.abs(s.lx - t.lijn * I.lijn) > I.turboBreedte) continue;
     s.turbo = { n: 0, u: 0 };
     meld('turbo', t.id);
   }
 
-  // 3 + 4: wagens en gekruiste objecten in z-volgorde
+  // 3 + 4: wagens en gekruiste objecten in z-volgorde; wat op de andere route staat, telt niet,
+  // en in de vlucht naar de andere route hangt de slee boven het bos: daar raakt hij niets
   for (const o of s.level.objecten) {
     if (o.z > s.z) break;
-    if (o.z <= oudZ || s.verwerkt.has(o.id)) continue;
+    if (o.z <= oudZ || s.verwerkt.has(o.id) || !opRoute(s, o) || s.lucht?.over) continue;
     s.verwerkt.add(o.id);
     const f = (o.z - oudZ) / (s.z - oudZ);
-    if (o.soort === 'schans') {
+    const x = oudX + (s.lx - oudX) * f, h = oudH + (s.h - oudH) * f;
+    if (o.soort === 'splits') {
+      // Keuzepunt: de lijn waar je heen stuurt kiest de route en is daar de middelste lijn. In het midden: tegen de bomen.
+      if (!s.lijnDoel && schade(o.id)) return events;
+      const kant = s.lijnDoel || s.level.splitsingen.find((q) => q.id === o.splits).goud;
+      s.route = kant;
+      s.lijnDoel -= kant;
+      s.lx -= kant * I.lijn;
+      if (s.wissel) s.wissel.van -= kant;
+      zetX(s);
+      meld('splits', o.id);
+    } else if (o.soort === 'munt') {
+      if (opLijn(x, o.lijn) && h <= I.muntHoogte) {
+        s.munten++;
+        meld('pluk', o.id);
+      }
+    } else if (o.soort === 'schans') {
+      const ernaast = o.lijn !== undefined && !opLijn(x, o.lijn);
+      if (ernaast && !o.over) continue; // naast een smalle schans gebeurt er niets
+      if (ernaast && schade(o.id)) return events; // de doodlopende route eindigt hier; met een schild over vlieg je toch mee
       // Op de lip begint altijd de schansvlucht, ook uit een gewone sprong.
       const h0 = Math.max(s.h, I.schansLip);
       s.lucht = { soort: 'schans', u: 0, n: 0, h0 };
@@ -196,22 +268,44 @@ export function stapTik(state, invoer = {}) {
       s.sprongWacht = false;
       s.saltoGehad = false;
       meld('schansvlucht', o.id);
+      if (o.over) {
+        Object.assign(s.lucht, { over: s.route, f0: tempo(s.level, o.z, s.route) });
+        s.route = -s.route;
+        meld('over', o.id);
+      }
       if (s.saltoWacht) startSalto(s, meld);
       s.saltoWacht = false;
-    } else if (raakt(o, oudX + (s.x - oudX) * f, oudH + (s.h - oudH) * f, s.t - TIK * (1 - f))) {
-      s.schilden--;
-      meld('schade', o.id);
-      if (s.schilden <= 0) {
-        eindig('verlies');
-        return events;
-      }
+    } else if (!s.verjaagd.has(o.id) && raakt(o, x, h, s.t - TIK * (1 - f))) {
+      if (schade(o.id)) return events;
     } else if (o.soort === 'balk') {
       s.munten++;
       meld('munt', o.id);
     }
   }
+  // Samenkomst: voorbij zE is er weer één baan; de lijn blijft dezelfde.
+  if (s.route && uitwijk(s.level, s.z) === 0) s.route = 0;
 
   // 5 finish
   if (s.z >= s.level.lengte) eindig('winst');
   return events;
+}
+
+// Foutloze speler, voor de tests en voor ?dev: de drukken voor deze stap. Kiest bij elke splitsing de gouden route.
+export function botInvoer(s, metTurbo = false, metBal = false) {
+  const invoer = {};
+  const open = s.level.objecten.filter((o) => o.z > s.z && !s.verwerkt.has(o.id) && opRoute(s, o) && !s.verjaagd.has(o.id));
+  const stuurDoel = open.find((o) => o.s || o.lijn !== undefined || o.soort === 'blok' || o.soort === 'splits');
+  const turbo = metTurbo && s.level.turbos.find((t) => t.z > s.z && opRoute(s, t));
+  const eerstTurbo = turbo && !(open[0] && open[0].z < turbo.z);
+  if ((stuurDoel || eerstTurbo) && !s.wissel) {
+    const lijn = eerstTurbo ? turbo.lijn
+      : stuurDoel.soort === 'splits' ? s.level.splitsingen.find((q) => q.id === stuurDoel.splits).goud : veiligeLijn(stuurDoel, s.lijnDoel);
+    if (lijn > s.lijnDoel) invoer.rechts = true;
+    if (lijn < s.lijnDoel) invoer.links = true;
+  }
+  const eerst = open[0];
+  if (s.lucht?.soort === 'schans') invoer.spring = !s.saltoGehad;
+  else if (eerst?.soort === 'balk' && !s.lucht && (eerst.z - s.z) / s.v <= 0.5) invoer.spring = true;
+  if (metBal && s.balKlaar >= 1 && balDoel(s)) invoer.gooi = true;
+  return invoer;
 }

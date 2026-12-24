@@ -1,4 +1,4 @@
-// Schermen boven het canvas (spec §9). Leest gegevens en geeft tikken door via `acties`; bevat geen spelregels.
+// Schermen boven het canvas (spec 1.0 §9, 2.0 §5). Leest gegevens en geeft tikken door via `acties`; bevat geen spelregels.
 import { GEBIEDEN, LEVELS } from './levels.js';
 import { hoogsteOpen, saldo } from './opslag.js';
 import { VERSIE } from './versie.js';
@@ -9,8 +9,8 @@ const munten = n => `${n} ${n === 1 ? 'munt' : 'munten'}`;
 const HUD_BIJ = ['start', 'rit', 'uit', 'pauze'];
 
 export function maakUi(acties) {
-  const vlak = el('vlak'), schermen = [...document.querySelectorAll('[data-scherm]')], schilden = [...el('schilden').children];
-  const knoppen = { links: el('stuur-links'), rechts: el('stuur-rechts'), spring: el('stuur-spring') };
+  const vlak = el('vlak'), schermen = [...document.querySelectorAll('[data-scherm]')];
+  const knoppen = { links: el('stuur-links'), rechts: el('stuur-rechts'), spring: el('stuur-spring'), gooi: el('stuur-gooi') };
   let rustig = false, meldTimer = 0, vorige = {};
 
   for (const knop of document.querySelectorAll('[data-doe]')) knop.addEventListener('click', () => acties[knop.dataset.doe]());
@@ -36,9 +36,10 @@ export function maakUi(acties) {
     document.activeElement?.blur();
     if (naam !== 'rit') hint('');
   }
+  // knop: de knop die oplicht; meer knoppen met een spatie ertussen ('links rechts').
   function hint(tekst, knop = '') {
     zet('hint', tekst, t => { el('hint').textContent = t; });
-    zet('wijs', knop, k => { for (const [n, e] of Object.entries(knoppen)) e.classList.toggle('wijs', n === k); });
+    zet('wijs', knop, k => { for (const [n, e] of Object.entries(knoppen)) e.classList.toggle('wijs', k.split(' ').includes(n)); });
   }
   function roep(tekst) {
     el('roep').textContent = tekst;
@@ -96,10 +97,10 @@ export function maakUi(acties) {
         el('balk').setAttribute('aria-valuenow', Math.round(p));
       });
       zet('munten', s.munten, n => { el('rit-munten-tekst').textContent = n; });
-      zet('schildplekken', s.level.schilden, n => schilden.forEach((e, i) => { e.style.display = i < n ? '' : 'none'; }));
-      zet('schilden', s.schilden, n => {
-        schilden.forEach((e, i) => e.classList.toggle('weg', i >= n));
-        el('schilden').setAttribute('aria-label', `${n} ${n === 1 ? 'schild' : 'schilden'}`);
+      zet('bal', Math.floor(s.balKlaar * 50) * 2, p => {
+        el('bal-ring').style.strokeDasharray = `${p} 100`;
+        knoppen.gooi.classList.toggle('laadt', p < 100);
+        knoppen.gooi.setAttribute('aria-label', p < 100 ? 'Sneeuwbal laadt op' : 'Sneeuwbal');
       });
       zet('salto', saltoKan, aan => {
         knoppen.spring.classList.toggle('salto', aan);
@@ -108,15 +109,13 @@ export function maakUi(acties) {
       zet('pic', saltoKan || s.lucht?.soort === 'schans' ? '#i-salto' : '#i-spring', pic => el('spring-pic').setAttribute('href', pic));
     },
     event(e, s) {
-      if (e.type === 'munt' || e.type === 'salto') beweeg(el('rit-munten'), [{ transform: 'scale(1.35)', background: '#ff7a1a' }, { transform: 'none' }], 350);
+      if (e.type === 'munt' || e.type === 'salto' || e.type === 'pluk') beweeg(el('rit-munten'), [{ transform: 'scale(1.35)', background: '#ff7a1a' }, { transform: 'none' }], 350);
       if (e.type === 'salto') roep('Salto!');
       if (e.type === 'vertrek' && s.kracht >= 1) roep('Volle kracht!');
       if (e.type === 'turbo') roep('Turbo!');
       if (e.type === 'wiebel') roep('Net te laat!');
-      if (e.type === 'schade') {
-        beweeg(el('flits'), [{ opacity: rustig ? .35 : .8 }, { opacity: 0 }], 450);
-        beweeg(schilden[s.schilden], [{ transform: 'scale(2)' }, { transform: 'scale(.8)' }], 450);
-      }
+      if (e.type === 'raak') roep('Raak!');
+      if (e.type === 'schade') beweeg(el('flits'), [{ opacity: rustig ? .35 : .8 }, { opacity: 0 }], 450);
     },
 
     winst(s, verdiend) {

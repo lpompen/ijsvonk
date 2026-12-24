@@ -2,8 +2,9 @@
 // Alles wordt in code gemaakt. Alleen beeld: geen spelregels.
 import * as THREE from './vendor/three.module.js';
 import { DIEREN } from './dieren.js';
-import { kanteling, naarWereld, zijwaarts } from './baan.js';
+import { buiten, kanteling, lokaal, mengRoute, naarWereld, routeHoogte, zijwaarts } from './baan.js';
 import { I } from './config.js';
+import { uitwijk } from './levels.js';
 
 const { sin, cos, PI, abs, min, max, floor, hypot, round, sign } = Math;
 const klem = (v, a = 0, b = 1) => min(b, max(a, v));
@@ -93,6 +94,7 @@ const CEL = {
   ramen: [1792, 256, 256, 256], hout: [0, 512, 512, 256], metaal: [512, 512, 256, 256], stof: [768, 512, 256, 256],
   wit: [1024, 512, 256, 256], ijs: [1280, 512, 256, 256], golfplaat: [1536, 512, 256, 256], romp: [1792, 512, 256, 256],
   vlek: [512, 768, 256, 256], vonk: [768, 768, 256, 256], vlam: [1024, 768, 256, 256], ster: [1280, 768, 256, 256],
+  splits: [1536, 768, 512, 256], splitsDood: [0, 768, 512, 256],
 };
 function maakAtlas() {
   const c = document.createElement('canvas'); c.width = AB; c.height = AH;
@@ -155,6 +157,21 @@ function maakAtlas() {
   const bord = (naam, k, rand, fn) => cel(naam, (w, h) => { vul(rand, w, h); g.fillStyle = k; g.fillRect(14, 14, w - 28, h - 28); fn(w, h); korrel(w, h, 1200, 0.07, 4); });
   bord('pijl', '#0c9a4a', '#f2fff6', () => poly('#ffffff', [92, 36], [164, 36], [164, 118], [222, 118], [128, 224], [34, 118], [92, 118]));
   bord('kruis', '#3a4252', '#c9d2df', () => { lijn('#ff5a3c', 40, [66, 66], [190, 190]); lijn('#ff5a3c', 40, [190, 66], [66, 190]); });
+  // Keuzebord: links of rechts om het bos heen. Met schans: rechts loopt dood, daar spring je over het bos.
+  const keuze = (naam, schans) => cel(naam, (w, h) => {
+    vul('#f4f8ff', w, h); g.fillStyle = '#10245e'; g.fillRect(12, 12, w - 24, h - 24);
+    const wijs = (k, x, m) => { g.save(); g.translate(w / 2 + k * x, h / 2); g.scale(k * m, m); poly('#ffffff', [-74, -28], [8, -28], [8, -74], [98, 0], [8, 74], [8, 28], [-74, 28]); g.restore(); };
+    const spar = (y, m) => { g.save(); g.translate(256, y); g.scale(m, m); poly('#49a874', [0, 0], [-28, 62], [-12, 62], [-40, 126], [40, 126], [12, 62], [28, 62]); g.fillStyle = '#8a5a34'; g.fillRect(-8, 126, 16, 30); g.restore(); };
+    if (!schans) { wijs(-1, 128, 1); wijs(1, 128, 1); spar(46, 1); }
+    else {                             // rechts een schans: de sprong gaat over het bos naar de linker route
+      wijs(-1, 150, 0.85); spar(96, 0.72);
+      poly('#ff7a1a', [476, 214], [360, 214], [360, 138]);
+      g.lineCap = 'round'; g.strokeStyle = '#ffffff'; g.lineWidth = 22; g.beginPath(); g.moveTo(374, 118); g.quadraticCurveTo(305, -30, 232, 88); g.stroke(); g.lineCap = 'butt';
+      poly('#ffffff', [206, 128], [196, 66], [262, 104]);
+    }
+    korrel(w, h, 1500, 0.07, 4);
+  });
+  keuze('splits', false); keuze('splitsDood', true);
   const tekst = (t, x, y, px, k) => { g.font = `italic 900 ${px}px "Arial Black", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = k; g.fillText(t, x, y); };
   cel('finish', (w, h) => {
     vul('#10245e', w, h);
@@ -315,6 +332,7 @@ export const U = {                    // gedeelde uniforms
   uStrook: { value: new THREE.Vector4(-99, -99, -99, -99) }, uPijl: { value: new THREE.Vector4(-99, -99, -99, -99) },
   uLijnA: { value: new THREE.Vector3() }, uLijnB: { value: new THREE.Vector3() }, uFinish: { value: 1e6 }, uZonKleur: { value: new THREE.Color() },
   uMist: { value: 0.35 }, uMistKleur: { value: new THREE.Color() }, uSneeuw: { value: new THREE.Color(1, 1, 1) }, uGloed: { value: 1 },
+  uRoute: { value: 0 },              // route van de slee (0, -1, +1): verf voor wegwijzers alleen op de eigen piste
 };
 const GLSL_ROTS = /* glsl */`
 uniform sampler2D uRuis, uNorm; uniform vec3 uRots1, uRots2, uSneeuw; uniform float uIjsig;
@@ -357,18 +375,19 @@ export function materialen() {
 
   const grond = haak(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), 'grond', s => {
     vervang(s, 'vertexShader', [
-      ['#include <common>', '#include <common>\nattribute vec2 aBaan, aLicht; varying vec2 vBaan, vLicht; varying vec3 vWP, vWN;'],
+      // aBaan = (x binnen de eigen route, z, afstand tot het routemidden: buiten de piste minstens 4,6 + afstand tot de rand, route -1/0/+1)
+      ['#include <common>', '#include <common>\nattribute vec4 aBaan; attribute vec2 aLicht; varying vec4 vBaan; varying vec2 vLicht; varying vec3 vWP, vWN;'],
       ['#include <begin_vertex>', WERELD_V + '\nvBaan = aBaan; vLicht = aLicht;'],
     ]);
     vervang(s, 'fragmentShader', [
       ['#include <common>', `#include <common>
-varying vec2 vBaan, vLicht; uniform vec4 uStrook, uPijl; uniform vec3 uLijnA, uLijnB, uZonKleur; uniform float uFinish, uTijd;
+varying vec4 vBaan; varying vec2 vLicht; uniform vec4 uStrook, uPijl; uniform vec3 uLijnA, uLijnB, uZonKleur; uniform float uFinish, uTijd, uRoute;
 ${GLSL_ROTS}
-float strook(vec2 b, float z0, float z1) {
-  float ax = abs(b.x), a = smoothstep(z0, z0 + .25, b.y) * (1. - smoothstep(z1 - .25, z1, b.y)) * (1. - smoothstep(4.25, 4.45, ax));
+float strook(vec4 b, float z0, float z1) {
+  float ax = b.z, a = smoothstep(z0, z0 + .25, b.y) * (1. - smoothstep(z1 - .25, z1, b.y)) * (1. - smoothstep(4.25, 4.45, ax));
   return a;
 }
-float pijl(vec2 b, float z0, float z1, vec3 l) {
+float pijl(vec4 b, float z0, float z1, vec3 l) {
   float lx = abs(b.x) < 1.5 ? 0. : 3. * sign(b.x), aan = lx < -1. ? l.x : lx > 1. ? l.z : l.y;
   if (aan < .5 || b.y < z0 || b.y > z1) return 0.;
   vec2 p = vec2(abs(b.x - lx), mod(b.y - z0, 4.6));
@@ -378,7 +397,7 @@ float pijl(vec2 b, float z0, float z1, vec3 l) {
   return max(kop, steel);
 }`],
       ['#include <map_fragment>', `
-  vec3 wn = normalize(vWN); float ax = abs(vBaan.x), afst = length(vViewPosition), dicht = 1. - smoothstep(6., 34., afst);
+  vec3 wn = normalize(vWN); float ax = vBaan.z, afst = length(vViewPosition), dicht = 1. - smoothstep(6., 34., afst);
   vec4 r1 = texture2D(uRuis, vWP.xz * .019), r2 = texture2D(uRuis, vWP.zx * .13 + .21), r3 = texture2D(uRuis, vWP.xz * .83);
   float piste = 1. - smoothstep(4.45, 4.75, ax), richel;
   vec3 rk = rots(vWP, richel);
@@ -399,10 +418,11 @@ float pijl(vec2 b, float z0, float z1, vec3 l) {
   vec3 grondK = mix(sn, rk, rotsig);
   // oranje springstrook en groene pijlen: verf in de sneeuw
   float slijt = .9 + .1 * smoothstep(.3, .55, r3.r), pz = fract((vBaan.y + (ax - 2.2) * .55) / 1.7), fz = fwidth((vBaan.y) / 1.7) + .02;
-  float ss = max(strook(vBaan, uStrook.x, uStrook.y), strook(vBaan, uStrook.z, uStrook.w));
+  float eigen = step(-.5, vBaan.w * uRoute);   // niet op de andere route
+  float ss = max(strook(vBaan, uStrook.x, uStrook.y), strook(vBaan, uStrook.z, uStrook.w)) * eigen;
   float chev = smoothstep(0., fz, pz) * (1. - smoothstep(.44, .44 + fz, pz));
   ss *= max(chev, smoothstep(3.95, 4.05, ax)); grondK = mix(grondK, vec3(1., .2, .012), ss * slijt * .95);
-  float pp = max(pijl(vBaan, uPijl.x, uPijl.y, uLijnA), pijl(vBaan, uPijl.z, uPijl.w, uLijnB));
+  float pp = max(pijl(vBaan, uPijl.x, uPijl.y, uLijnA), pijl(vBaan, uPijl.z, uPijl.w, uLijnB)) * eigen * piste;
   grondK = mix(grondK, vec3(.0, .42, .13), pp * slijt * .95);
   float fin = step(uFinish, vBaan.y) * step(vBaan.y, uFinish + 2.4) * piste;
   grondK = mix(grondK, vec3(mod(floor(vBaan.x / .8) + floor((vBaan.y - uFinish) / .8), 2.) * .9 + .03), fin * .92);
@@ -547,16 +567,25 @@ export class Strooi {
 
 // ---------------------------------------------------------------- pad: vlotte opzoektabel voor de baanvorm
 export function maakPad(level) {
-  const Z0 = -60, n = Math.ceil(level.lengte + 330 - Z0), P = new Float32Array(n * 6), w = {};
-  for (let i = 0; i < n; i++) { naarWereld(level, Z0 + i, 0, 0, w); P.set([w.x, w.y, w.z, cos(w.hoek), sin(w.hoek), w.kromming], i * 6); }
+  // Per meter: plek en richting van de middellijn, kromming, uitwijk van de routes en de hoogte van de linker en rechter route.
+  const Z0 = -60, N = 9, n = Math.ceil(level.lengte + 330 - Z0), P = new Float32Array(n * N), w = {};
+  for (let i = 0; i < n; i++) {
+    const z = Z0 + i; naarWereld(level, z, 0, 0, w); w.y -= routeHoogte(level, z, 0);
+    P.set([w.x, w.y, w.z, cos(w.hoek), sin(w.hoek), w.kromming, uitwijk(level, z), routeHoogte(level, z, -99), routeHoogte(level, z, 99)], i * N);
+  }
   const f = new THREE.Vector3(), r = new THREE.Vector3(), u = new THREE.Vector3(), o = new THREE.Vector3();
   const pad = {
     punt(z, x, h, uit) {
-      const s = klem(z - Z0, 0, n - 1.001), i = floor(s) * 6, t = s - floor(s);
-      const c = mix(P[i + 3], P[i + 9], t), q = mix(P[i + 4], P[i + 10], t), kr = mix(P[i + 5], P[i + 11], t);
-      h += kanteling(kr, x); x = zijwaarts(kr, x);
-      return uit.set(mix(P[i], P[i + 6], t) + c * x, mix(P[i + 1], P[i + 7], t) + h, mix(P[i + 2], P[i + 8], t) + q * x);
+      const s = klem(z - Z0, 0, n - 1.001), i = floor(s) * N, t = s - floor(s);
+      const c = mix(P[i + 3], P[i + 12], t), q = mix(P[i + 4], P[i + 13], t), kr = mix(P[i + 5], P[i + 14], t), uw = mix(P[i + 6], P[i + 15], t);
+      if (uw > 0) {                    // in een splitsing: eigen hoogte en eigen schuine bocht per route
+        const hl = mix(P[i + 7], P[i + 16], t), hr = mix(P[i + 8], P[i + 17], t);
+        h += (hl === hr ? hl : hl + (hr - hl) * mengRoute(x)) + kanteling(kr, lokaal(x, uw));
+      } else h += kanteling(kr, x);
+      x = zijwaarts(kr, x);
+      return uit.set(mix(P[i], P[i + 9], t) + c * x, mix(P[i + 1], P[i + 10], t) + h, mix(P[i + 2], P[i + 11], t) + q * x);
     },
+    uitwijk(z) { const s = klem(z - Z0, 0, n - 1.001), i = floor(s) * N; return mix(P[i + 6], P[i + 15], s - floor(s)); },
     // Stand van een voorwerp op de baan: rechts = +x, omhoog = +y, vooruit = -z; vlak = zonder helling.
     matrix(z, x, h, uit, vlak = false) {
       pad.punt(z - 0.6, x, 0, o); pad.punt(z + 0.6, x, 0, f).sub(o); if (vlak) f.y = 0; f.normalize();
@@ -596,6 +625,15 @@ export const SFEER = [
 
 const HALF = 4.6;                     // halve pistebreedte
 const KLOOF = 8.7;                    // halve breedte van de kloof
+const NEUS = 1.6, EIND = 6;           // als in baan.js: punt van het bos op het keuzepunt, einde van een doodlopende piste achter zijn schans
+const splitsingBij = (level, z) => { for (const sp of level.splitsingen ?? []) if (z > sp.zA && z < sp.zE) return sp; return null; };
+// Stroken [z0, z1] waar de slee van een doodlopende route naar de andere vliegt: daar blijft alles tussen de routes laag.
+const inStrook = (stroken, z) => { for (const v of stroken) if (z > v[0] && z < v[1]) return true; return false; };   // zonder closure: H wordt ook in de beeldlus gevraagd (kabelbaan)
+const vluchtLang = level => I.schansDuur * level.b * 1.3;   // m: verder dan dit komt geen vlucht (steilste tempo)
+const vluchtH = u => I.schansLip * (1 - u) + 4 * I.schansTop * u * (1 - u);   // hoogte van de slee in de schansvlucht, als in sim.js
+const vluchtstroken = level => (level.splitsingen ?? []).filter(sp => sp.dood).map(sp => [sp.zD - 4, sp.zD + vluchtLang(level) + 4]);
+// Kloof achter elke schans op de gewone baan; een schans op een route springt over sneeuw.
+const klovenVan = level => level.objecten.filter(o => o.soort === 'schans' && !o.route).map(o => [o.z, o.z + level.b]);
 const KOL = [0, 1.2, 2.4, 3.6, 4.25, 4.6, 4.8, 5.0, 5.2, 5.4, 5.6, 5.85, 6.3, 7.0, 7.8, KLOOF, 9.5, 10.2, 10.9, 11.6, 12.3, 13, 13.7, 14.4, 15.4, 16.6, 18.2, 20.4, 23.4, 27.5, 33, 41, 53, 72];
 
 // Hoogte van het landschap boven de piste. ax = afstand tot de middellijn, kant = -1 links, +1 rechts.
@@ -619,9 +657,37 @@ export function maakHoogte(level) {
     if (g === 1) { const plat = glad(8, 9.5, ax) * (1 - glad(17, 20, ax)); return mix(golf * 1.6 + ver * 0.1, 0.35, plat); }
     return golf * (1.1 + ver * 0.12) + ver * [0.07, 0, 0.05, 0.13][g];
   };
+  const laag = vluchtstroken(level), LANG = vluchtLang(level);
   const H = (z, x) => {
-    const ax = abs(x), k = x < 0 ? -1 : 1;
-    if (ax <= HALF) return 0;
+    // Het landschap begint aan de rand van de dichtstbijzijnde piste: ax is de afstand tot het midden van die piste.
+    const bu = buiten(level, z, x), ax = HALF + bu, k = x < 0 ? -1 : 1;
+    if (bu <= 0) return 0;
+    const sp = splitsingBij(level, z);
+    if (sp) {
+      const u = uitwijk(level, z);
+      // rug van sneeuw en rots tussen de twee routes; onder de vlucht naar de andere route blijft hij laag
+      const rug = abs(x) < max(u - HALF, NEUS) ? (0.9 + 1.5 * ruis(z * 0.09 + zd, 7)) * glad(0.3, 2.6, bu) * (inStrook(laag, z) ? 0.35 : 1) : 0;
+      // waar een doodlopende route ophoudt: een wand dwars over de piste, erachter een heuvel met bos
+      const eind = sp.zD + EIND, l = abs(x - sp.dood * u);
+      const wand = sp.dood && z > eind ? (2.6 * glad(0, 3, bu) + 3.4 * glad(9, 17, bu)) * (0.85 + 0.3 * kam(z * 0.2 + zd, x * 0.2, 2)) * (1 - glad(6, 12, l)) * (1 - glad(eind + 16, eind + 36, z)) : 0;
+      let h = landschap(z, ax, k) + rug + wand;
+      // Onder de vlucht naar de andere route blijft het land ruim onder de slee en de camera: de wand is daar een bult die
+      // met de vlucht mee oploopt, en het land erachter komt niet op (bu groeit daar met de afstand tot het eind).
+      // Naar de andere route toe blijft het laag (de landingsplek moet te zien zijn); aan de bergkant van de
+      // doodlopende piste staat de wand voluit.
+      if (sp.dood && z > eind && z < sp.zD + LANG + 12) {
+        const q = x * sp.dood - u, deel = (1 - glad(0, 4, q - HALF)) * (1 - glad(sp.zD + LANG - 4, sp.zD + LANG + 12, z));
+        if (deel > 0) {
+          const bult = min(vluchtH(min((z - sp.zD) / LANG, 0.5)) - 2, 1.8 + 1.3 * glad(-HALF, 1, q));
+          const top = max(bult, landschap(z, HALF + min(bu, 3.4), k) + rug);
+          if (h > top) h = mix(h, top, deel);
+        }
+      }
+      return h;
+    }
+    return landschap(z, ax, k);
+  };
+  const landschap = (z, ax, k) => {
     const rand = sneeuwrand(z, k), t = (ax - HALF) / 1.1;
     let h = t < 1 ? rand * Math.pow(t, 0.7) : 0;
     if (t >= 1) {
@@ -642,54 +708,69 @@ export function maakHoogte(level) {
   return H;
 }
 
+const BIN = [2.2, 4.25, 4.6, 4.9, 5.4, 6.3, 8];   // binnenkant van een route, tot het midden tussen de routes
+const KLOOFKOL = [...KOL.filter(v => v > 0 && v <= KLOOF).reverse().map(v => -v), ...KOL.filter(v => v <= KLOOF)];
+
 export function maakTerrein(level, pad, H) {
-  const g = SFEER[level.g], nk = KOL.length * 2 - 1, X = [...KOL.slice(1).reverse().map(v => -v), ...KOL];
-  const kloven = level.objecten.filter(o => o.soort === 'schans').map(o => [o.z, o.z + level.b]);
+  const g = SFEER[level.g], half = KOL.length + BIN.length, nk = 2 * half;
+  // Kolommen van links naar rechts: buitenkant en binnenkant van de linker route, dan die van de rechter (u = uitwijk).
+  // Buiten een splitsing vallen de binnenkolommen samen op de middellijn; die vlakjes worden niet getekend.
+  const kolX = (u, k) => { const j = k < half ? k : nk - 1 - k; return (k < half ? -1 : 1) * (j < KOL.length ? u + KOL[KOL.length - 1 - j] : max(0, u - BIN[j - KOL.length])); };
+  const kloven = klovenVan(level), vast = [...kloven.flat(), ...(level.splitsingen ?? []).flatMap(sp => (sp.dood ? [sp.zK, sp.zD + EIND] : [sp.zK]))];
   const Z = [];
-  for (let z = -50; z <= level.lengte + 235; z += 1.5) if (!kloven.some(k => abs(k[0] - z) < 0.7 || abs(k[1] - z) < 0.7)) Z.push(z);
-  for (const k of kloven) Z.push(...k);
+  for (let z = -50; z <= level.lengte + 235; z += 1.5) if (!vast.some(v => abs(v - z) < 0.7)) Z.push(z);
+  Z.push(...vast);
   Z.sort((a, b) => a - b);
-  const nr = Z.length, nv = nr * nk, h = new Float32Array(nv), pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), baan = new Float32Array(nv * 2), licht = new Float32Array(nv * 2);
+  const nr = Z.length, nv = nr * nk, X = new Float32Array(nv), h = new Float32Array(nv), pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), baan = new Float32Array(nv * 4), licht = new Float32Array(nv * 2);
   const p = new THREE.Vector3();
-  for (let r = 0; r < nr; r++) for (let k = 0; k < nk; k++) {
-    const i = r * nk + k;
-    h[i] = H(Z[r], X[k]); pad.punt(Z[r], X[k], h[i], p); p.toArray(pos, i * 3);
-    baan[i * 2] = X[k]; baan[i * 2 + 1] = Z[r];
+  for (let r = 0; r < nr; r++) {
+    const z = Z[r], u = uitwijk(level, z), sp = splitsingBij(level, z), op = sp?.dood && z > sp.zD + EIND ? -sp.dood : 0;   // op: alleen deze route loopt hier nog
+    for (let k = 0; k < nk; k++) {
+      const i = r * nk + k, x = kolX(u, k), bu = buiten(level, z, x), hoog = H(z, x), route = u > 0 ? op || (k < half ? -1 : 1) : 0, xl = x - route * u;
+      X[i] = x; h[i] = hoog + routeHoogte(level, z, x); pad.punt(z, x, hoog, p); p.toArray(pos, i * 3);
+      baan[i * 4] = xl; baan[i * 4 + 1] = z; baan[i * 4 + 2] = bu > 0 ? HALF + bu : abs(xl); baan[i * 4 + 3] = route;
+    }
   }
   const a = new THREE.Vector3(), b = new THREE.Vector3();
   const [zx, zy, zz] = g.zon, hel = zy / hypot(zx, zz), dz = -zz / abs(zx);   // zon staat links: loop de kolommen naar links af
   for (let r = 0; r < nr; r++) for (let k = 0; k < nk; k++) {
-    const i = r * nk + k, op = (rr, kk) => (klem(rr, 0, nr - 1) * nk + klem(kk, 0, nk - 1)) * 3;
-    const l = op(r, k - 1), q = op(r, k + 1), v = op(r + 1, k), t = op(r - 1, k);
+    const i = r * nk + k, rij = r * nk, op = (rr, kk) => (klem(rr, 0, nr - 1) * nk + kk) * 3;
+    let kl = max(0, k - 1), kr = min(nk - 1, k + 1);   // buren die niet op dezelfde plek liggen
+    while (kl > 0 && X[i] - X[rij + kl] < 1e-4) kl--;
+    while (kr < nk - 1 && X[rij + kr] - X[i] < 1e-4) kr++;
+    const l = op(r, kl), q = op(r, kr), v = op(r + 1, k), t = op(r - 1, k);
     a.set(pos[q] - pos[l], pos[q + 1] - pos[l + 1], pos[q + 2] - pos[l + 2]); b.set(pos[v] - pos[t], pos[v + 1] - pos[t + 1], pos[v + 2] - pos[t + 2]);
     a.cross(b).normalize().toArray(nor, i * 3);
     let zicht = 1, dak = 0;
     for (let kk = k - 1; kk >= 0; kk--) {
-      const dx = X[k] - X[kk], rr = klem(round(r + dx * dz), 0, nr - 1), hh = h[rr * nk + kk], lijn = h[i] + dx * hypot(1, dz) * hel;
+      const dx = X[i] - X[rij + kk]; if (dx < 1e-4) continue;
+      const rr = klem(round(r + dx * dz), 0, nr - 1), hh = h[rr * nk + kk], lijn = h[i] + dx * hypot(1, dz) * hel;
       zicht = min(zicht, 1 - glad(-0.35, 0.9 + dx * 0.05, hh - lijn)); if (dx > 34) break;
     }
-    for (const s of [-3, -2, -1, 1, 2, 3]) { const kk = klem(k + s, 0, nk - 1), dx = abs(X[k] - X[kk]) + 0.3; dak += max(0, (h[r * nk + kk] - h[i]) / dx); }
+    for (const s of [-3, -2, -1, 1, 2, 3]) { const kk = klem(k + s, 0, nk - 1), dx = abs(X[i] - X[rij + kk]) + 0.3; dak += max(0, (h[rij + kk] - h[i]) / dx); }
     licht[i * 2] = mix(0.06, 1, zicht); licht[i * 2 + 1] = 1 / (1 + dak * 0.32);
   }
-  const groep = new THREE.Group(), stuk = 34, mat = materialen().grond;
+  const groep = new THREE.Group(), stuk = 17, mat = materialen().grond;   // korte stukken: minder terrein buiten beeld dat toch getekend wordt
   const f = (d, n, van, tot) => new THREE.BufferAttribute(d.slice(van * nk * n, tot * nk * n), n);
   for (let r0 = 0; r0 < nr - 1; r0 += stuk) {
     const r1 = min(nr - 1, r0 + stuk), idx = [];
     for (let r = r0; r < r1; r++) {
       const mid = (Z[r] + Z[r + 1]) / 2, gat = kloven.some(k => mid > k[0] && mid < k[1]);
       for (let k = 0; k < nk - 1; k++) {
-        if (gat && abs(X[k] + X[k + 1]) / 2 < KLOOF) continue;
+        const j = r * nk + k;
+        if (X[j + 1] - X[j] < 1e-4 && X[j + nk + 1] - X[j + nk] < 1e-4) continue;   // samengevallen kolommen
+        if (gat && abs(X[j] + X[j + 1]) / 2 < KLOOF) continue;
         const i = (r - r0) * nk + k; idx.push(i, i + 1, i + nk, i + 1, i + nk + 1, i + nk);
       }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', f(pos, 3, r0, r1 + 1)); geo.setAttribute('normal', f(nor, 3, r0, r1 + 1));
-    geo.setAttribute('aBaan', f(baan, 2, r0, r1 + 1)); geo.setAttribute('aLicht', f(licht, 2, r0, r1 + 1));
+    geo.setAttribute('aBaan', f(baan, 4, r0, r1 + 1)); geo.setAttribute('aLicht', f(licht, 2, r0, r1 + 1));
     geo.setIndex(idx); geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.userData.z = [Z[r0], Z[r1]];
     groep.add(m);
   }
-  if (kloven.length) groep.add(kloofwanden(kloven, X.filter(x => abs(x) <= KLOOF), pad, H));
+  if (kloven.length) groep.add(kloofwanden(kloven, KLOOFKOL, pad, H));
   return groep;
 }
 
@@ -836,8 +917,9 @@ const kussen = (b, h, d, zaad = 1) => rooster(max(b, d) > 2.4 ? 5 : 3, max(b, d)
 }, { dicht: true });
 
 const boomGeo = soort => sjabloon('boom' + soort, () => {
-  const [lagen, hoog, breed, zaad] = [[8, 6.6, 1.75, 1], [7, 5.0, 1.7, 5], [9, 8.4, 1.7, 9]][soort];
-  const pos = [], uv = [], kl = [], idx = [], rnd = toeval(zaad * 99), seg = 9;
+  // soort 3: zuinige spar voor het dichte bos tussen twee routes
+  const [lagen, hoog, breed, zaad] = [[8, 6.6, 1.75, 1], [7, 5.0, 1.7, 5], [9, 8.4, 1.7, 9], [5, 6.2, 1.8, 13]][soort];
+  const pos = [], uv = [], kl = [], idx = [], rnd = toeval(zaad * 99), seg = soort === 3 ? 6 : 9;
   const punt = (x, y, z, u, v, f) => { pos.push(x, y, z); uv.push(u, v); kl.push(f, f, f); return pos.length / 3 - 1; };
   for (let l = 0; l < lagen; l++) {
     const t = l / (lagen - 1), r = breed * Math.pow(1 - t * 0.93, 0.85) * (0.9 + rnd() * 0.22), y = 0.75 + (hoog - 1.5) * Math.pow(t, 0.92), val = 0.5 + r * 0.52, draai = rnd() * 7, u0 = rnd();
@@ -870,6 +952,25 @@ const rotsGeo = soort => sjabloon('rots' + soort, () => {
   }, { dicht: true });
 });
 
+// Schans: houten bak met sneeuwbaan, 5 m aanloop tot 1,2 m hoog; w = halve breedte. Oorsprong = de lip op pistehoogte.
+// Breed: over de hele piste, met de saltopijl. Smal (één lijn): oranje pijlen de helling op.
+function schansGeo(w) {
+  const b = new Bouwer(), L = I.schansAanloop, top = I.schansLip, rand = x => (abs(x) > w - 0.01 ? -0.03 : 0.012);
+  if (w > 2) b.voeg(rooster(10, 12, (u, v) => { const x = mix(-w, w, v); return [x, top * u + rand(x), L * (1 - u)]; }, { om: true }), { cel: 'schans', ruw: 0.7, gloei: 0.05 });
+  else b.voeg(rooster(6, 10, (v, u) => { const x = mix(-w, w, v); return [x, top * u + rand(x), L * (1 - u)]; }), { cel: 'chevron', ruw: 0.6, gloei: 0.3 });
+  b.voeg(rooster(1, 1, (u, v) => [mix(-w, w, v), mix(-0.4, top, u), -0.02]), { cel: 'hout', ruw: 0.85 }); b.voeg(rooster(1, 1, (u, v) => [mix(w, -w, v), mix(-0.4, top, u), 0]), { cel: 'hout', ruw: 0.85 });
+  b.voeg(staaf(0.09, 0.09, 2 * w + 0.3, 10), { pos: [0, top - 0.05, 0], rot: [0, 0, PI / 2], cel: 'hout', ruw: 0.8 });
+  for (const k of [-1, 1]) {
+    for (let i = 0; i < 5; i++) { const z = 0.1 + i * 0.95, h = top * (1 - z / L); b.voeg(blok(0.16, h + 0.75, 0.16, 0.03, 1), { pos: [k * (w + 0.1), (h - 0.15) / 2, z], cel: 'hout', ruw: 0.85 }); }
+    b.voeg(blok(0.1, 0.3, hypot(L, top) - 0.1, 0.03, 1), { pos: [k * (w + 0.16), top / 2 + 0.05, L / 2], rot: [Math.atan2(top, L), 0, 0], kleur: '#f2640f', ruw: 0.55, gloei: 0.12 });
+    for (let i = 0; i < 4; i++) { const u = 0.14 + i * 0.24; b.voeg(kussen(0.8, 0.2 + 0.1 * (i % 2), 1.25, i + 3 * k + 9), { pos: [k * (w + 0.35), top * u - 0.05, L * (1 - u)], ...M.sneeuw }); }
+    const paal = w > 2 ? 3 : 1.5;        // smal: laag, want daar zwenkt de camera in de vlucht overheen
+    b.voeg(staaf(0.045, 0.04, paal, 8), { pos: [k * (w + 0.3), 0.4 + paal / 2, 0.1], ...M.staal }); b.voeg(new THREE.SphereGeometry(0.08, 10, 8), { pos: [k * (w + 0.3), 0.42 + paal, 0.1], kleur: '#ff7a1a', ruw: 0.4 });
+    b.voeg(staaf(0.045, 0.04, 2, 8), { pos: [k * (w + 0.3), 1, L], ...M.staal });
+  }
+  for (let i = 0; i < 9; i++) b.voeg(staaf(0.035 + 0.02 * (i % 3), 0.002, 0.3 + 0.18 * ((i * 7) % 4), 6), { pos: [(-4 + i) * w / 4.5, top - 0.3 - 0.09 * ((i * 7) % 4), -0.06], rot: [PI, 0, 0], cel: 'ijs', ruw: 0.1, gloei: 0.1 });
+  return b.klaar();
+}
 const G = {
   // Slagboom: aan de linkerkant scharniert hij in een kast met tegengewicht.
   balk: () => {
@@ -956,21 +1057,16 @@ const G = {
     for (let i = 0; i < 4; i++) for (const k of [-1, 1]) b.voeg(blok(1.28, 0.05, 0.46, 0.015, 1), { pos: [k * 0.47, 0.045, 2.2 - i * 1.5], rot: [0, k * -0.7, 0], kleur: '#ffd21a', ruw: 0.4, gloei: 1 });
     return b.klaar();
   },
-  schans: () => {
-    const b = new Bouwer(), L = I.schansAanloop, top = I.schansLip, w = 4.5;
-    b.voeg(rooster(10, 12, (u, v) => { const x = mix(-w, w, v); return [x, top * u + (abs(x) > w - 0.01 ? -0.03 : 0.012), L * (1 - u)]; }, { om: true }), { cel: 'schans', ruw: 0.7, gloei: 0.05 });
-    b.voeg(rooster(1, 1, (u, v) => [mix(-w, w, v), mix(-0.4, top, u), -0.02]), { cel: 'hout', ruw: 0.85 }); b.voeg(rooster(1, 1, (u, v) => [mix(w, -w, v), mix(-0.4, top, u), 0]), { cel: 'hout', ruw: 0.85 });
-    b.voeg(staaf(0.09, 0.09, 2 * w + 0.3, 10), { pos: [0, top - 0.05, 0], rot: [0, 0, PI / 2], cel: 'hout', ruw: 0.8 });
-    for (const k of [-1, 1]) {
-      for (let i = 0; i < 5; i++) { const z = 0.1 + i * 0.95, h = top * (1 - z / L); b.voeg(blok(0.16, h + 0.75, 0.16, 0.03, 1), { pos: [k * (w + 0.1), (h - 0.15) / 2, z], cel: 'hout', ruw: 0.85 }); }
-      b.voeg(blok(0.1, 0.3, hypot(L, top) - 0.1, 0.03, 1), { pos: [k * (w + 0.16), top / 2 + 0.05, L / 2], rot: [Math.atan2(top, L), 0, 0], kleur: '#f2640f', ruw: 0.55, gloei: 0.12 });
-      for (let i = 0; i < 4; i++) { const u = 0.14 + i * 0.24; b.voeg(kussen(0.8, 0.2 + 0.1 * (i % 2), 1.25, i + 3 * k + 9), { pos: [k * (w + 0.35), top * u - 0.05, L * (1 - u)], ...M.sneeuw }); }
-      b.voeg(staaf(0.045, 0.04, 3, 8), { pos: [k * (w + 0.3), 1.9, 0.1], ...M.staal }); b.voeg(new THREE.SphereGeometry(0.08, 10, 8), { pos: [k * (w + 0.3), 3.42, 0.1], kleur: '#ff7a1a', ruw: 0.4 });
-      b.voeg(staaf(0.045, 0.04, 2, 8), { pos: [k * (w + 0.3), 1, L], ...M.staal });
-    }
-    for (let i = 0; i < 9; i++) b.voeg(staaf(0.035 + 0.02 * (i % 3), 0.002, 0.3 + 0.18 * ((i * 7) % 4), 6), { pos: [-4 + i, top - 0.3 - 0.09 * ((i * 7) % 4), -0.06], rot: [PI, 0, 0], cel: 'ijs', ruw: 0.1, gloei: 0.1 });
+  schans: () => schansGeo(4.5), schansSmal: () => schansGeo(I.smal),
+  // Losse munt: kijkt naar de speler en draait om zijn as (view3d).
+  munt: () => {
+    const b = new Bouwer(), goud = { kleur: '#ffbe1a', cel: 'metaal', ruw: 0.3, metaal: 0.8, gloei: 0.5 };
+    b.voeg(staaf(0.44, 0.44, 0.08, 20), { rot: [PI / 2, 0, 0], ...goud });
+    b.voeg(new THREE.TorusGeometry(0.44, 0.07, 6, 20), { ...goud, kleur: '#ffd95a', gloei: 0.7 });
+    b.voeg(staaf(0.27, 0.27, 0.13, 16), { rot: [PI / 2, 0, 0], ...goud, kleur: '#fff0a0', gloei: 0.9 });
     return b.klaar();
   },
+  bordKeuze: () => keuzebord('splits', false), bordKeuzeR: () => keuzebord('splitsDood', false), bordKeuzeL: () => keuzebord('splitsDood', true),
   // Portaal voor de wegwijzers: ruim boven de camera.
   portaal: () => {
     const b = new Bouwer(), h = 5.7;
@@ -1124,6 +1220,15 @@ const G = {
     return b.klaar();
   },
 };
+// Groot bord op de punt van het bos bij een keuzepunt; gespiegeld staat het schans-teken links.
+function keuzebord(cel, spiegel) {
+  const b = new Bouwer(), breed = 4.4, hoog = 2.2, y = 5.1;
+  b.voeg(blok(breed, hoog, 0.14, 0.05, 1), { pos: [0, y, 0], schaal: [spiegel ? -1 : 1, 1, 1], cel, ruw: 0.45, gloei: 0.4 });
+  b.voeg(blok(breed + 0.24, hoog + 0.24, 0.08, 0.05, 1), { pos: [0, y, -0.06], kleur: '#f26411', cel: 'metaal', ruw: 0.45, metaal: 0.15 });
+  for (const x of [-0.6, 0.6]) b.voeg(staaf(0.12, 0.1, y + 1.4, 8), { pos: [x, (y - 1.4) / 2 + 0.3, -0.18], cel: 'hout', ruw: 0.85 });
+  b.voeg(kussen(breed * 0.98, 0.2, 0.34, 2), { pos: [0, y + hoog / 2 + 0.1, -0.02], ...M.sneeuw });
+  return b.klaar();
+}
 function bordGeo(cel, maat, gloei) {
   const b = new Bouwer(), h = maat * 1.02;
   b.voeg(blok(maat, h, 0.1, 0.05, 1), { pos: [0, -0.35 - h / 2, 0], cel, ruw: 0.45, gloei });
@@ -1133,12 +1238,20 @@ function bordGeo(cel, maat, gloei) {
 }
 export const vorm = naam => sjabloon(naam, G[naam]);
 
+// Zover (m langs de baan) staat de eerste kleine spar op de neus van het bos achter een keuzepunt: daar is het bos er breed genoeg voor.
+export const neusZ = (level, sp) => { let z = sp.zK + 1; while (z < sp.zB && uitwijk(level, z) - I.lijn - 0.55 < 0.26 * 1.75) z += 0.2; return z; };
+export const MUNT_H = 0.9;                   // zo hoog hangt een losse munt boven de piste
+const BOMEN = 31, TUSSENBOMEN = 28, HEUVELBOMEN = 26, ROTSEN = 22, WAGENS = 3;   // hoogstens zoveel tegelijk in beeld: bomen per soort naast de piste, bomen tussen de routes, bomen achter een doodlopend eind, rotsen per soort
+
 // ---------------------------------------------------------------- alles wat bij één level hoort
 export function maakWereld(level) {
   const mat = materialen(), pad = maakPad(level), H = maakHoogte(level), groep = new THREE.Group(), strooi = [], lampen = [], eigen = [];
   const rnd = toeval(level.n * 7919), g = level.g, eind = level.lengte + 215;
-  const kloven = level.objecten.filter(o => o.soort === 'schans').map(o => [o.z, o.z + level.b]);
+  const kloven = klovenVan(level), laag = vluchtstroken(level), splitsingen = level.splitsingen ?? [];
   const bijKloof = (z, m) => kloven.some(k => z > k[0] - m && z < k[1] + m);
+  const uw = z => uitwijk(level, z);
+  const mid = o => (o.route ? o.route * uw(o.z) : 0);        // midden van de piste waar dit object op staat
+  const opzij = (z, x) => x + sign(x) * uw(z);               // decor naast de piste schuift mee naar buiten
   const zet = (z, x, h, { rot = 0, s = 1, sy = s, vlak = true, kleur } = {}) => ({ z, kleur, m: pad.matrix(z, x, h, new THREE.Matrix4(), vlak).multiply(new THREE.Matrix4().makeRotationY(rot)).scale(new THREE.Vector3(s, sy, s)) });
   const strooien = (geo, m, items, opt) => { if (!items.length) return null; const s = new Strooi(geo, m, items, opt); strooi.push(s); groep.add(s.mesh); return s; };
   const lampPunt = new THREE.Vector3(), lamp = (z, x, h, kleur, maat) => { pad.punt(z, x, h, lampPunt); lampen.push({ x: lampPunt.x, y: lampPunt.y, z: lampPunt.z, kleur, maat }); };
@@ -1146,56 +1259,72 @@ export function maakWereld(level) {
   const terrein = maakTerrein(level, pad, H);
   groep.add(terrein);
 
-  // hindernissen; de volgorde in items is gelijk aan die in objecten (oplopend in z)
+  // hindernissen; de volgorde in items is gelijk aan die in objecten (oplopend in z). Op een route staan ze rond het routemidden.
   const obj = s => level.objecten.filter(o => o.soort === s), dingen = { schaduw: 42, ontvang: true, ver: 230 }, voorbij = { ...dingen, achter: 4 };   // weg voordat de camera (7 m achter) erin zit
-  const balken = obj('balk'), wagens = obj('wagen'), blokken = obj('blok').flatMap(o => o.lijnen.map(l => ({ o, l })));
+  const balken = obj('balk'), wagens = obj('wagen'), blokken = obj('blok').flatMap(o => o.lijnen.map(l => ({ o, l }))), munten = obj('munt');
   const lagen = {
-    balk: strooien(vorm('balk'), mat.ding, balken.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), dingen),
-    blok: strooien(vorm('ijsblok'), mat.ijs, blokken.map(({ o, l }) => ({ ...zet(o.z, l * I.lijn, 0, { vlak: false, rot: (l + o.id) % 2 ? 0 : 0.12 }), id: o.id })), dingen),
-    wagen: strooien(vorm('wagen'), mat.ding, wagens.map(o => ({ ...zet(o.z, 0, 0, { vlak: false }), id: o.id })), voorbij),
-    wiel: strooien(vorm('wiel'), mat.ding, wagens.flatMap(o => [0, 1, 2, 3].map(w => ({ ...zet(o.z, 0, 0, { vlak: false }), w }))), { ...voorbij, schaduw: 25 }),
+    balk: strooien(vorm('balk'), mat.ding, balken.map(o => ({ ...zet(o.z, mid(o), 0, { vlak: false }), id: o.id })), dingen),
+    blok: strooien(vorm('ijsblok'), mat.ijs, blokken.map(({ o, l }) => ({ ...zet(o.z, mid(o) + l * I.lijn, 0, { vlak: false, rot: (l + o.id) % 2 ? 0 : 0.12 }), id: o.id })), dingen),
+    // in een splitsing staan er op beide routes wagens: alleen de drie dichtstbijzijnde tekenen (WAGENS)
+    wagen: strooien(vorm('wagen'), mat.ding, wagens.map(o => ({ ...zet(o.z, mid(o), 0, { vlak: false }), id: o.id })), { ...voorbij, max: WAGENS }),
+    wiel: strooien(vorm('wiel'), mat.ding, wagens.flatMap(o => [0, 1, 2, 3].map(w => ({ ...zet(o.z, mid(o), 0, { vlak: false }), w }))), { ...voorbij, schaduw: 25, max: 4 * WAGENS }),
+    munt: strooien(vorm('munt'), mat.ding, munten.map(o => ({ ...zet(o.z, mid(o) + o.lijn * I.lijn, MUNT_H, { vlak: false }), id: o.id })), { ...voorbij, schaduw: 25 }),
   };
   // dieren: lijf en losse poten per soort
   const dieren = Object.entries(DIEREN).flatMap(([dier, def]) => {
     const op = obj('dier').filter(o => o.dier === dier); if (!op.length) return [];
     const maak = (deel, items) => ({ dier, strooi: strooien(sjabloon(dier + deel, def[deel]), mat.ding, items, voorbij) });
-    const lijven = op.flatMap(o => def.aantal.map(d => ({ ...zet(o.z - d[1], 0, 0, { vlak: false }), o, d })));
+    const lijven = op.flatMap(o => def.aantal.map(d => ({ ...zet(o.z - d[1], mid(o), 0, { vlak: false }), o, d })));
     return [maak('lijf', lijven), ...(def.poot ? [maak('poot', lijven.flatMap(q => def.heupen.map(heup => ({ ...q, heup }))))] : [])];
   });
-  strooien(vorm('balkpaal'), mat.ding, balken.map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
-  strooien(vorm('rails'), mat.ding, wagens.map(o => zet(o.z, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
-  strooien(vorm('turbo'), mat.ding, level.turbos.map(o => zet(o.z, o.lijn * I.lijn, 0.03, { vlak: false })), { ...dingen, schaduw: 0 });
-  for (const o of level.turbos) for (const k of [-1, 1]) lamp(o.z - 1.5, o.lijn * I.lijn + k * 1.35, 0.4, '#ffd21a', 1.6);
-  strooien(vorm('schans'), mat.ding, obj('schans').map(o => zet(o.z, 0, 0, { vlak: false })), dingen);
-  const stuur = level.objecten.filter(o => o.s || o.soort === 'blok'), borden = stuur.filter(o => !o.dier);
-  strooien(vorm('portaal'), mat.ding, borden.map(o => zet(o.z - 1.5, 0, 0, { vlak: false })), { ...dingen, schaduw: 0 });
-  const vrij = o => (o.s ? [o.s] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
-  strooien(vorm('bordPijl'), mat.ding, borden.flatMap(o => vrij(o).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
-  strooien(vorm('bordKruis'), mat.ding, borden.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => zet(o.z - 1.5, l * I.lijn, 5.3, { vlak: false }))), voorbij);
-  for (const o of balken) for (const k of [-1, 1]) lamp(o.z, k * 4.82, 1.18, '#ff8a2a', 0.8);
+  strooien(vorm('balkpaal'), mat.ding, balken.map(o => zet(o.z, mid(o), 0, { vlak: false })), dingen);
+  strooien(vorm('rails'), mat.ding, wagens.map(o => zet(o.z, mid(o), 0, { vlak: false })), { ...dingen, schaduw: 0, max: WAGENS + 1 });
+  strooien(vorm('turbo'), mat.ding, level.turbos.map(o => zet(o.z, mid(o) + o.lijn * I.lijn, 0.03, { vlak: false })), { ...dingen, schaduw: 0 });
+  for (const o of level.turbos) for (const k of [-1, 1]) lamp(o.z - 1.5, mid(o) + o.lijn * I.lijn + k * 1.35, 0.4, '#ffd21a', 1.6);
+  // schansen: breed over de hele piste, of smal op één lijn (aan het eind van een doodlopende route)
+  const schansen = obj('schans'), schansX = o => mid(o) + (o.lijn ?? 0) * I.lijn;
+  strooien(vorm('schans'), mat.ding, schansen.filter(o => o.lijn === undefined).map(o => zet(o.z, mid(o), 0, { vlak: false })), dingen);
+  strooien(vorm('schansSmal'), mat.ding, schansen.filter(o => o.lijn !== undefined).map(o => zet(o.z, schansX(o), 0, { vlak: false })), dingen);
+  // wegwijzers: een portaal met pijlen boven de vrije lijnen en kruisen boven de dichte; bij een smalle schans ruim voor de aanloop
+  const stuur = level.objecten.filter(o => o.s || o.soort === 'blok' || o.lijn !== undefined && o.soort === 'schans'), borden = stuur.filter(o => !o.dier);
+  const bordZ = o => o.z - (o.soort === 'schans' ? I.schansAanloop + 2.5 : 1.5);
+  const wijzer = { ver: 180 };       // in een splitsing staan er op beide routes portalen: iets later in beeld
+  // route in elk item: het beeld laat de portalen van de andere route weg zodra er gekozen is (spec 2.0 §6)
+  const bordOp = (o, x, h) => ({ ...zet(bordZ(o), mid(o) + x, h, { vlak: false }), route: o.route || 0 });
+  const vrij = o => (o.s ? [o.s] : o.lijn !== undefined ? [o.lijn] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
+  const wijzers = [
+    strooien(vorm('portaal'), mat.ding, borden.map(o => bordOp(o, 0, 0)), { ...dingen, schaduw: 0, ...wijzer }),
+    strooien(vorm('bordPijl'), mat.ding, borden.flatMap(o => vrij(o).map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
+    strooien(vorm('bordKruis'), mat.ding, borden.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
+  ].filter(Boolean);
+  for (const o of balken) for (const k of [-1, 1]) lamp(o.z, mid(o) + k * 4.82, 1.18, '#ff8a2a', 0.8);
 
   // start, finish, publiek, vlaggen
   strooien(vorm('startpalen'), mat.ding, [zet(0, 0, 0, { vlak: false })], dingen);
   strooien(vorm('finish'), mat.ding, [zet(level.lengte, 0, 0, { vlak: false })], { ...dingen, schaduw: 30 });
   const vl = [], VK = ['#f2560c', '#ffffff', '#1d4fd0', '#ffc21a'];
   const vlag = (z, x, h, k, s = 1) => vl.push(zet(z, x, h, { kleur: VK[k % 4], s, rot: 0.25 }));
-  obj('schans').forEach(o => [-1, 1].forEach(k => { vlag(o.z - 0.1, k * 4.8, 3.05, 0, 1.1); vlag(o.z - 5, k * 4.8, 1.65, 0, 0.9); }));
+  // bij een smalle schans geen vlag op de lip: daar zwenkt de camera overheen
+  schansen.forEach(o => [-1, 1].forEach(k => { const smal = o.lijn !== undefined, x = schansX(o) + k * (smal ? 1.65 : 4.8); if (!smal) vlag(o.z - 0.1, x, 3.05, 0, 1.1); vlag(o.z - 5, x, 1.65, 0, 0.9); }));
   const popKl = ['#e8412c', '#2f7fe0', '#ffb020', '#2fae6a', '#e8f0ff'], pop = [], mastje = [];
   for (let i = 0; i < 14; i++) { const k = i % 2 ? 1 : -1, z = level.lengte - 13 + floor(i / 2) * 3.4 + rnd(), x = k * (6.6 + rnd() * 2); pop.push({ ...zet(z, x, H(z, x) - 0.08, { rot: k * -1.15 + (rnd() - 0.5) * 0.5, s: 0.85 + rnd() * 0.4, kleur: popKl[floor(rnd() * 5)] }) }); }
   for (let i = 0; i < 12; i++) { const k = i % 2 ? 1 : -1, z = level.lengte - 26 + floor(i / 2) * 5; mastje.push(zet(z, k * 5.7, 0.2, { sy: 2.5, s: 1.2 })); vlag(z, k * 5.7, 3.3, i >> 1, 1.2); }
   const poppen = strooien(vorm('sneeuwpop'), mat.ding, pop, { ...dingen, schaduw: 25, ver: 120 });
   strooien(vorm('vlag'), mat.stof, vl, { schaduw: 30 });
 
-  // palen langs de piste geven snelheid
+  // palen langs de buitenrand van de piste geven snelheid
   const paal = [];
-  for (let z = 6; z < eind; z += 9) if (!bijKloof(z, 5)) for (const k of [-1, 1]) { paal.push(zet(z, k * 5.35, 0.35)); if (g === 3) lamp(z, k * 5.35, 1.25, '#3fffc8', 1.5); }
+  for (let z = 6; z < eind; z += 9) if (!bijKloof(z, 5)) for (const k of [-1, 1]) {
+    const x = k * (5.35 + uw(z)), rand = buiten(level, z, x); if (rand < 0.4 || rand > 1.2) continue;   // geen piste meer: geen paal
+    paal.push(zet(z, x, 0.35)); if (g === 3) lamp(z, x, 1.25, '#3fffc8', 1.5);
+  }
   strooien(vorm(g === 3 ? 'gloeipaal' : 'paal'), mat.ding, paal.concat(g === 3 ? [] : mastje), { schaduw: 26 });
 
-  // bomen en rotsen
+  // bomen en rotsen naast de piste
   const bomen = [[], [], []], rotsen = [[], []];
   const dichtheid = [0.38, 0.34, 0.5, 0.55][g], vrijVan = (z, x) => !(bijKloof(z, 3) && abs(x) < KLOOF + 2.5) && !(z > level.lengte - 34 && z < level.lengte + 16 && abs(x) < 11);
   for (let z = -30; z < eind; z += 1.5) for (const k of [-1, 1]) {
-    const ax = 8.6 + Math.pow(rnd(), 1.5) * 44, zz = z + rnd() * 1.5, x = k * ax, bos = ruis(zz * 0.035 + level.n, k * 5 + ax * 0.02);
+    const ax = 8.6 + Math.pow(rnd(), 1.5) * 44, zz = z + rnd() * 1.5, x = k * (ax + uw(zz)), bos = ruis(zz * 0.035 + level.n, k * 5 + ax * 0.02);
     if (g === 1 && (k > 0 || ax < 20)) continue;
     if (!vrijVan(zz, x) || rnd() > dichtheid * (0.35 + bos * 1.5)) continue;
     const h = H(zz, x), steil = max(abs(H(zz, x + 0.8) - h), abs(H(zz + 0.8, x) - h));
@@ -1203,21 +1332,59 @@ export function maakWereld(level) {
     const s = 0.62 + rnd() * 0.65;
     bomen[floor(rnd() * 3)].push(zet(zz, x, h - 0.1, { rot: rnd() * 6, s, sy: s * (0.9 + rnd() * 0.25) }));
   }
-  bomen.forEach((b, i) => strooien(boomGeo(i), mat.boom, b, { schaduw: 34, diepte: mat.boomSchaduw, ver: 150, max: 35 }));
   for (let z = -20; z < eind; z += 4.5) for (const k of [-1, 1]) {
     if (rnd() > (g === 1 ? 0.25 : 0.55)) continue;
-    const zz = z + rnd() * 4, ax = 7.6 + Math.pow(rnd(), 2) * 16, x = k * ax; if (!vrijVan(zz, x) || (g === 1 && (k > 0 || ax > 9))) continue;
+    const zz = z + rnd() * 4, ax = 7.6 + Math.pow(rnd(), 2) * 16, x = k * (ax + uw(zz)); if (!vrijVan(zz, x) || (g === 1 && (k > 0 || ax > 9))) continue;
     const s = 0.45 + Math.pow(rnd(), 2) * 1.7; if (ax - s < 6.9 || abs(H(zz, x + 0.8) - H(zz, x)) > 0.7) continue;
     const it = zet(zz, x, H(zz, x) + s * 0.12, { rot: rnd() * 6, s, sy: s * (0.8 + rnd() * 0.5) }); rotsen[floor(rnd() * 2)].push(it);
   }
-  rotsen.forEach((r, i) => strooien(rotsGeo(i), mat.steen, r, { schaduw: 30, ontvang: true, ver: 150 }));
 
-  const wereld = { level, pad, H, groep, strooi, lagen, dieren, wagens, balken, blokken, stuur, vrij, lampen, terrein, poppen, eigen, beweeg: null };
-  [gletsjer, haven, ravijn, noorden][g](wereld, { zet, strooien, lamp, rnd, eind, bijKloof, mat });
+  // splitsingen: bos en rotsen tussen de routes, een punt met bord op het keuzepunt, een wand met bos waar een route doodloopt
+  const tussen = [], heuvel = [], bord = { bordKeuze: [], bordKeuzeL: [], bordKeuzeR: [] }, LANG = vluchtLang(level);
+  const boom = (z, x, s, naar = tussen) => naar.push(zet(z, x, H(z, x) - 0.1, { rot: rnd() * 6, s, sy: s * (0.9 + rnd() * 0.25) }));
+  const rots = (z, x, s, soort = floor(rnd() * 2), diep = 0) => rotsen[soort].push(zet(z, x, H(z, x) + s * 0.12 - diep, { rot: rnd() * 6, s, sy: s * (0.8 + rnd() * 0.5) }));
+  for (const sp of splitsingen) {
+    // Rots en bord op de punt van het bos: pas waar ook de camera achter een slee op de binnenste lijn er ruim langs kan.
+    let zP = sp.zK; while (zP < sp.zB && uw(zP) - I.lijn - 0.7 < 3) zP += 0.5;
+    const inVlucht = z => inStrook(laag, z);
+    rots(zP, 0, 1.05, 0, 0.3); rots(zP + 2.2, 0.4, 0.6, 1); rots(zP + 1.4, -0.7, 0.55, 0);   // laag en breed: de camera komt er vlak langs
+    bord[sp.dood ? (sp.dood < 0 ? 'bordKeuzeL' : 'bordKeuzeR') : 'bordKeuze'].push(zet(zP - 0.4, 0, 0));
+    // De neus van het bos begint vlak na het keuzepunt: kleine sparren, zo breed als het bos daar is (wie in het midden blijft, rijdt ertegen).
+    for (let i = 0, z = neusZ(level, sp); i < 3 && z < zP - 2.5; i++, z += 1.6) boom(z, 0, min(0.45, (uw(z) - I.lijn - 0.55) / 1.75));
+    for (let i = 0; i < 3; i++) boom(zP + 4 + i * 2.3, (i - 1) * 0.8, 0.5 + i * 0.12);
+    for (let z = zP + 11, i = 0; z < sp.zE - 3; z += 2.6, i++) {
+      const zz = z + rnd() * 1.6, ruimte = min(uw(zz) - HALF - 2.1, 2.1); if (ruimte < 0.2) continue;
+      const klein = inVlucht(zz);    // hier vliegt de slee overheen: jonge boompjes en lage stenen
+      boom(zz, (i % 2 ? 1 : -1) * (0.25 + rnd() * 0.75) * ruimte, klein ? 0.24 + rnd() * 0.1 : 0.6 + rnd() * 0.45);
+      if (rnd() < 0.3) rots(zz + 1.3, (rnd() * 2 - 1) * ruimte, klein ? 0.4 + rnd() * 0.3 : 0.55 + rnd() * rnd() * 1.1);
+    }
+    if (!sp.dood) continue;
+    const e = sp.zD + EIND, c = z => sp.dood * uw(z), lijn = level.objecten.find(o => o.over && o.z === sp.zD).lijn;
+    // Zoveel staat (z, x) aan de bergkant van de vlucht op lijn l (m). De snelste vlucht zwenkt het laatst naar de andere
+    // route, en in de vlucht kan de speler nog een lijn opschuiven.
+    const berg = (z, x, l) => (x - c(z) * (1 - 2 * glad(0, 1, (z - sp.zD) / LANG))) * sp.dood - l * I.lijn;
+    for (let i = 0; i < 6; i++) {    // rotsen op de wand: groot waar geen slee komt, laag in de sneeuw waar hij overheen kan vliegen
+      const z = e + 1.7 + rnd() * 1.2, x = c(e) + (i - 2.5) * 1.75 + (rnd() - 0.5) * 0.6, s = 0.85 + rnd() * 0.35, d = berg(z, x, lijn * sp.dood);
+      if (abs(d) < 5.1) rots(z, x, 0.6, 1, 0.75); else rots(z, x, d < 0 ? s * 0.55 : s, i % 2, 0.35);   // d < 0: daar zwenkt de camera overheen
+    }
+    // heuvel met bos achter de wand: vooraan dicht, verderop dunner; onder en naast de vlucht geen bomen
+    for (let z = e + 11; z < min(e + 62, (sp.zC + sp.zE) / 2); z += z < e + 27 ? 2.2 : 3.3) for (let j = 0; j < (z < e + 27 ? 2 : 1); j++) {
+      const zz = z + rnd() * 2, x = c(zz) + (rnd() * 2 - 1) * 7.5; if (buiten(level, zz, x) < 2.2 || (inVlucht(zz) && berg(zz, x, 1) < 3.5)) continue;
+      boom(zz, x, 0.7 + rnd() * 0.5, heuvel);
+    }
+  }
+  bomen.forEach((b, i) => strooien(boomGeo(i), mat.boom, b, { schaduw: 34, diepte: mat.boomSchaduw, ver: 150, max: BOMEN }));
+  strooien(boomGeo(3), mat.boom, tussen, { schaduw: 30, diepte: mat.boomSchaduw, ver: 130, max: TUSSENBOMEN });
+  strooien(boomGeo(3), mat.boom, heuvel, { schaduw: 30, diepte: mat.boomSchaduw, ver: 115, max: HEUVELBOMEN });   // eigen laag: het bos tussen de routes dringt ze niet uit beeld
+  rotsen.forEach((r, i) => strooien(rotsGeo(i), mat.steen, r, { schaduw: 30, ontvang: true, ver: 150, max: ROTSEN }));
+  for (const [naam, lijst] of Object.entries(bord)) strooien(vorm(naam), mat.ding, lijst, { ...dingen, schaduw: 30 });
+
+  const wereld = { level, pad, H, groep, strooi, lagen, wijzers, dieren, wagens, balken, blokken, munten, stuur, vrij, mid, kloven, lampen, terrein, poppen, eigen, beweeg: null };
+  [gletsjer, haven, ravijn, noorden][g](wereld, { zet, strooien, lamp, rnd, eind, bijKloof, mat, uw, opzij });
   return wereld;
 }
 
-function gletsjer(w, { zet, strooien, eind, mat }) {    // rode kabelbaan rechts van de piste
+function gletsjer(w, { zet, strooien, eind, mat }) {    // rode kabelbaan rechts van de piste; staat ver genoeg weg om ook langs een splitsing recht te blijven
   const X = 17.5, st = 58, mast = [], p = new THREE.Vector3(), lijn = [[], []], top = z => max(0, w.H(z, X)) + 15.3;
   for (let z = 26; z < eind + st; z += st) mast.push(zet(z, X, w.H(z, X)));
   strooien(vorm('mast'), mat.ding, mast, { ver: 230, achter: 20 });
@@ -1230,20 +1397,22 @@ function gletsjer(w, { zet, strooien, eind, mat }) {    // rode kabelbaan rechts
   const s = strooien(vorm('cabine'), mat.ding, cab, { ver: 165, achter: 30 }), m = new THREE.Matrix4(), basisZ = s.items.map(i => i.z);
   w.beweeg = t => { for (let i = s.i0; i < s.i1; i++) { const it = s.items[i], z = basisZ[i] + (((t * 2.4 + 18) % stap) - 18) * (it.k ? 1 : -1); s.zet(i, w.pad.matrix(z, X + (it.k ? 2.8 : -2.8), kabelH(z), m, true)); } };
 }
-function haven(w, { zet, strooien, lamp, rnd, eind, bijKloof, mat }) {
+function haven(w, { zet, strooien, lamp, rnd, eind, bijKloof, mat, uw, opzij }) {
   const kraan = [], loods = [], cont = [], lan = [], schip = [], KL = ['#c8452e', '#2f7fb0', '#d99a2b', '#3d8a63', '#8b95a3'];
-  for (let z = 48; z < eind; z += 86) kraan.push(zet(z, 15.2 + 7, 0.1, { rot: 0 }));
-  for (let z = 92; z < eind; z += 172) schip.push(zet(z, 33, -2.7, { rot: 0.03 }));
-  for (let z = 14; z < eind; z += 23 + rnd() * 9) if (!bijKloof(z, 9)) loods.push(zet(z, -13.6 - rnd() * 1.5, 0.5, { rot: 0, kleur: ['#ffffff', '#c9d6e6', '#ffe2c0'][floor(rnd() * 3)] }));
-  for (let z = 6; z < eind; z += 7.2) if (rnd() < 0.62 && !kraan.some(k => abs(k.z - z) < 8) && !bijKloof(z, 5)) { const x = 10.6 + rnd() * 1.4, n = 1 + floor(rnd() * 2.6); for (let i = 0; i < n; i++) cont.push(zet(z + i * 0.2, x + i * 0.12, i * 2.56, { rot: (rnd() - 0.5) * 0.08, kleur: KL[floor(rnd() * 5)] })); }
-  for (let z = 10; z < eind; z += 22) if (!bijKloof(z, 4)) for (const k of [-1, 1]) { const zz = z + (k > 0 ? 11 : 0); if (bijKloof(zz, 3)) continue; lan.push(zet(zz, k * 7, w.H(zz, k * 7), { rot: k > 0 ? PI : 0 })); lamp(zz, k * 5.75, 4.3, '#ffb45a', 3.4); }
-  for (const k of kraan) { lamp(k.z, 22.2 + 9, 16.8, '#ffc070', 4); lamp(k.z, 22.2, 27, '#ff5030', 2.5); }
+  for (let z = 48; z < eind; z += 86) kraan.push(zet(z, opzij(z, 15.2 + 7), 0.1, { rot: 0 }));
+  for (let z = 92; z < eind; z += 172) schip.push(zet(z, opzij(z, 33), -2.7, { rot: 0.03 }));
+  for (let z = 14; z < eind; z += 23 + rnd() * 9) if (!bijKloof(z, 9)) loods.push(zet(z, opzij(z, -13.6 - rnd() * 1.5), 0.5, { rot: 0, kleur: ['#ffffff', '#c9d6e6', '#ffe2c0'][floor(rnd() * 3)] }));
+  for (let z = 6; z < eind; z += 7.2) if (rnd() < 0.62 && !kraan.some(k => abs(k.z - z) < 8) && !bijKloof(z, 5)) { const x = opzij(z, 10.6 + rnd() * 1.4), n = 1 + floor(rnd() * 2.6); for (let i = 0; i < n; i++) cont.push(zet(z + i * 0.2, x + i * 0.12, i * 2.56, { rot: (rnd() - 0.5) * 0.08, kleur: KL[floor(rnd() * 5)] })); }
+  for (let z = 10; z < eind; z += 22) if (!bijKloof(z, 4)) for (const k of [-1, 1]) { const zz = z + (k > 0 ? 11 : 0); if (bijKloof(zz, 3)) continue; const x = opzij(zz, k * 7); lan.push(zet(zz, x, w.H(zz, x), { rot: k > 0 ? PI : 0 })); lamp(zz, x - k * 1.25, 4.3, '#ffb45a', 3.4); }
+  for (const k of kraan) { lamp(k.z, 22.2 + 9 + uw(k.z), 16.8, '#ffc070', 4); lamp(k.z, 22.2 + uw(k.z), 27, '#ff5030', 2.5); }
   const o = { ver: 225, achter: 34 };
-  strooien(vorm('kraan'), mat.ding, kraan, o); strooien(vorm('schip'), mat.ding, schip, { ver: 235, achter: 60 }); strooien(vorm('loods'), mat.ding, loods, { ...o, schaduw: 0 }); strooien(vorm('container'), mat.ding, cont, { ...o, schaduw: 34, ontvang: true }); strooien(vorm('lantaarn'), mat.ding, lan, { ...o, schaduw: 34 });
+  strooien(vorm('kraan'), mat.ding, kraan, o); strooien(vorm('schip'), mat.ding, schip, { ver: 235, achter: 60 }); strooien(vorm('loods'), mat.ding, loods, { ...o, schaduw: 0, max: 8 }); strooien(vorm('container'), mat.ding, cont, { ...o, schaduw: 34, ontvang: true, max: 30 }); strooien(vorm('lantaarn'), mat.ding, lan, { ...o, schaduw: 34, max: 16 });
 }
-function ravijn(w, { zet, strooien, rnd, eind, bijKloof, mat }) {
+function ravijn(w, { zet, strooien, rnd, eind, bijKloof, mat, uw }) {
   const brug = [], b = new Bouwer(); b.extra = [];
-  for (let z = 74; z < eind; z += 118) { let zz = z; while (bijKloof(zz, 6) || w.level.objecten.some(o => abs(o.z - zz) < 5)) zz += 3; brug.push(zet(zz, 0, 0)); }
+  // een brug over de piste staat nooit in een splitsing
+  const bezet = z => bijKloof(z, 6) || w.level.objecten.some(o => abs(o.z - z) < 5) || (w.level.splitsingen ?? []).some(sp => z > sp.zA - 12 && z < sp.zE + 12);
+  for (let z = 74; z < eind; z += 118) { let zz = z; while (bezet(zz)) zz += 3; if (zz < z + 110) brug.push(zet(zz, 0, 0)); }
   strooien(vorm('brug'), mat.ding, brug, { ver: 225, achter: 20 });
   // bevroren watervallen volgen de vorm van de rotswand
   const p = new THREE.Vector3(), delen = [];
@@ -1252,7 +1421,7 @@ function ravijn(w, { zet, strooien, rnd, eind, bijKloof, mat }) {
     if (bijKloof(z, 9)) continue;
     const br = 5 + rnd() * 5, zd = rnd() * 99, bb = new Bouwer(); bb.extra = [];
     const [, hw] = w.H.muur(z, kant), hoog = hw * 0.98, nu = 16, nv = 26, plek = new Float32Array((nu + 1) * (nv + 1));
-    for (let j = 0; j <= nv; j++) { const zz = z + (j / nv - 0.5) * br; let ax = 7.4; for (let i = 0; i <= nu; i++) { const h = i / nu * hoog; while (ax < 19 && w.H(zz, kant * ax) < h) ax += 0.12; plek[i * (nv + 1) + j] = ax; } }
+    for (let j = 0; j <= nv; j++) { const zz = z + (j / nv - 0.5) * br, ver = uw(zz); let ax = 7.4 + ver; for (let i = 0; i <= nu; i++) { const h = i / nu * hoog; while (ax < 19 + ver && w.H(zz, kant * ax) < h) ax += 0.12; plek[i * (nv + 1) + j] = ax; } }
     for (let r = 0; r < 3; r++) for (let j = 1; j < nv; j++) for (let i = 0; i <= nu; i++) { const q = i * (nv + 1) + j; plek[q] = min(plek[q], (plek[q - 1] + plek[q] + plek[q + 1]) / 3); }
     const vlak = (dik, sm) => rooster(nu, nv, (u, v) => {
       const i = round(u * nu), j = round(v * nv), s = (v - 0.5) * 2, zz = z + s * br / 2 * sm * (1 - 0.18 * u), rand = Math.pow(max(0, 1 - s * s), 0.5);
@@ -1271,9 +1440,9 @@ function ravijn(w, { zet, strooien, rnd, eind, bijKloof, mat }) {
   }
   w.delen = delen;
 }
-function noorden(w, { zet, strooien, lamp, eind, mat }) {
+function noorden(w, { zet, strooien, lamp, eind, mat, opzij }) {
   const st = [];
-  for (let z = 105; z < eind; z += 190) { const x = 27; st.push(zet(z, x, w.H(z, x) + 1.2, { rot: 0, s: 1.05 })); lamp(z, x - 4, w.H(z, x) + 10, '#ffd084', 14); lamp(z, x, w.H(z, x) + 3, '#ffc878', 7); }
+  for (let z = 105; z < eind; z += 190) { const x = opzij(z, 27); st.push(zet(z, x, w.H(z, x) + 1.2, { rot: 0, s: 1.05 })); lamp(z, x - 4, w.H(z, x) + 10, '#ffd084', 14); lamp(z, x, w.H(z, x) + 3, '#ffc878', 7); }
   strooien(vorm('sterrenwacht'), mat.ding, st, { ver: 235, achter: 34 });
 }
 

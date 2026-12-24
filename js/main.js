@@ -1,7 +1,7 @@
 // Hoofdlus en koppeling: vaste simulatiestap, invoer, beeld, schermen, opslag en geluid.
 import { I, TIK } from './config.js';
 import { LEVELS, levelVoor, veiligeLijn } from './levels.js';
-import { nieuweRit, stapTik } from './sim.js';
+import { nieuweRit, stapTik, botInvoer, balDoel, opRoute } from './sim.js';
 import { kiekje, tussenstand, rustigeTijd } from './tussen.js';
 import { maakInvoer } from './invoer.js';
 import { maakView } from './view3d.js';
@@ -11,7 +11,7 @@ import { SLEEEN, koop, kies } from './winkel.js';
 import * as audio from './audio.js';
 
 const DEV = new URLSearchParams(location.search).has('dev');
-const GELUID = { vertrek: 'vertrek', sprong: 'afzet', schansvlucht: 'afzet', landing: 'landing', munt: 'munt', saltostart: 'salto', salto: 'munt', turbo: 'turbo', schade: 'schade', verlies: 'verlies', winst: 'finish' };
+const GELUID = { vertrek: 'vertrek', sprong: 'afzet', schansvlucht: 'afzet', landing: 'landing', munt: 'munt', saltostart: 'salto', salto: 'munt', pluk: 'munt', worp: 'afzet', raak: 'landing', turbo: 'turbo', schade: 'schade', verlies: 'verlies', winst: 'finish' };
 const minderBeweging = matchMedia('(prefers-reduced-motion: reduce)');
 
 let data = laad();
@@ -97,30 +97,29 @@ function pasInstellingenToe() {
 }
 
 // ── Rit ──
-const volgend = s => s.level.objecten.find(o => !s.verwerkt.has(o.id));
+// Eerstvolgende object op de eigen route.
+const volgend = s => s.level.objecten.find(o => o.z > s.z && !s.verwerkt.has(o.id) && opRoute(s, o) && !s.verjaagd.has(o.id));
 // Een tik op Spring is nu een salto: op de aanloop of in de schansvlucht, één keer per schans.
 function saltoKan(s) {
   if (s.status !== 'rijdt') return false;
   if (s.lucht?.soort === 'schans') return !s.saltoGehad;
   const o = volgend(s);
-  return o?.soort === 'schans' && o.z - s.z <= I.schansAanloop && !s.saltoWacht;
+  return o?.soort === 'schans' && o.z - s.z <= I.schansAanloop && !s.saltoWacht && (o.lijn === undefined || o.lijn === s.lijnDoel);
 }
 function toonHint(s) {
   const o = volgend(s), tijd = o ? (o.z - s.z) / s.v : 9, { n } = s.level;
   if (s.status !== 'rijdt') return;
+  const kant = o ? Math.sign(veiligeLijn(o, s.lijnDoel) - s.lijnDoel) : 0;
   if (n === 1 && s.munten === 0 && !s.lucht && o?.soort === 'balk' && tijd <= 0.8 && tijd >= 0.2) ui.hint('Spring!', 'spring');
-  else if (n <= 2 && o && tijd <= 2 && veiligeLijn(o, s.lijnDoel) !== s.lijnDoel) ui.hint('Stuur!', veiligeLijn(o, s.lijnDoel) > s.lijnDoel ? 'rechts' : 'links');
+  else if (n === 1 && s.balKlaar >= 1 && balDoel(s)) ui.hint('Gooi een sneeuwbal!', 'gooi');
+  else if (n === 2 && o?.soort === 'splits' && tijd <= 2.6 && !s.lijnDoel) ui.hint('Kies links of rechts!', 'links rechts');
+  else if (n === 6 && o?.over && tijd <= 2.6) ui.hint('Pak de schans!', kant > 0 ? 'rechts' : kant < 0 ? 'links' : '');
+  else if (n <= 2 && kant && tijd <= 2) ui.hint('Stuur!', kant > 0 ? 'rechts' : 'links');
   else if (n <= 3 && saltoKan(s)) ui.hint('Tik voor een salto!', 'spring');
   else ui.hint('');
 }
-// Foutloze speler voor ?dev.
-function bot(s) {
-  const o = volgend(s), stuur = s.level.objecten.find(p => !s.verwerkt.has(p.id) && (p.s || p.soort === 'blok'));
-  const turbo = s.level.turbos.find(t => t.z > s.z), eerstTurbo = turbo && !(o && o.z < turbo.z);
-  const kant = s.wissel ? 0 : eerstTurbo ? turbo.lijn - s.lijnDoel : stuur ? veiligeLijn(stuur, s.lijnDoel) - s.lijnDoel : 0;
-  const spring = s.lucht?.soort === 'schans' ? !s.saltoGehad : o?.soort === 'balk' && !s.lucht && (o.z - s.z) / s.v <= 0.5;
-  return { start: s.status === 'start' ? 1 : null, links: kant < 0, rechts: kant > 0, spring };
-}
+// Foutloze speler voor ?dev: pakt de turbostroken en gooit sneeuwballen.
+const bot = s => ({ ...botInvoer(s, true, true), start: s.status === 'start' ? 1 : null });
 function stap() {
   const oud = state.status;
   const druk = invoer.neem();
@@ -207,10 +206,11 @@ if (!DEV && 'serviceWorker' in navigator) {
 
 if (DEV) window.__ijsvonk = {
   kies(n) { handmatig = false; begin(n); },
-  staat: () => ({ ...state, verwerkt: [...(state?.verwerkt ?? [])], level: state?.level.n, fase, data, info: view?.info() }),
+  staat: () => ({ ...state, verwerkt: [...(state?.verwerkt ?? [])], verjaagd: [...(state?.verjaagd ?? [])], level: state?.level.n, fase, data, info: view?.info() }),
   // Zet de klok stil en loopt precies n stappen, elk met beeld; kies(n) zet de klok weer aan.
   stap(n = 1) { handmatig = true; for (let i = 0; i < n && fase === 'rit'; i++) { stap(); teken(TIK); } },
   start(k = 1) { invoer.lanceer(k); },
+  // knop: 'links' | 'rechts' | 'spring' | 'gooi'
   druk(knop) { invoer.druk(`dev-${knop}`, knop); invoer.knopLos(`dev-${knop}`); },
   bot(aan) { botAan = !!aan; },
 };

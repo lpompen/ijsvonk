@@ -244,7 +244,7 @@ export function maakRijder() {
     botten[a].position.copy(S); botten[a].quaternion.setFromUnitVectors(OMLAAG, HK.subVectors(E, S).normalize());
     botten[b].position.copy(E); botten[b].quaternion.setFromUnitVectors(OMLAAG, HK.subVectors(T, E).normalize());
   }
-  // h: {hang, hurk, armen, terug, tijd, onrust, kijk}; alles 0..1 behalve hang en kijk (rad).
+  // h: {hang, hurk, armen, terug, tijd, onrust, kijk, werp}; alles 0..1 behalve hang en kijk (rad). werp loopt van 1 naar 0.
   function houding(h) {
     const zwaai = sin(h.tijd * 11), y = 0.52 - 0.05 * h.hurk + 0.28 * h.sta, z = 0.3 + 0.02 * h.terug - 0.16 * h.sta;
     const voor = 0.12 + 0.5 * h.hurk - 0.42 * h.terug - 0.16 * h.armen + 0.02 * sin(h.tijd * 2.1);
@@ -260,6 +260,7 @@ export function maakRijder() {
       T.set(k * 0.27, 0.71, -0.27);        // handen aan de beugel
       T.z += 0.05 * h.terug; T.y += 0.02 * h.terug;
       HK.set(k * (0.42 + 0.06 * zwaai * k), 1.62 + 0.06 * zwaai + 0.28 * h.sta, z - 0.1 + 0.1 * cos(h.tijd * 11 + i)); T.lerp(HK, h.armen);
+      if (i && h.werp) { const p = 1 - h.werp; HK.set(0.3, 1.6 - 0.5 * p, -0.75 * p); T.lerp(HK, Math.min(1, 5.2 * p * (1 - p))); }   // sneeuwbal: rechterarm zwaait van boven naar voren
       P.set(k * (0.9 + h.armen), mix(-0.7, 0.1, h.armen), 0.55);
       ledemaat(BOT.arm[i], BOT.onderarm[i], L.arm, L.onderarm + 0.09);
       S.set(k * L.heup[0], 0.0, 0).applyQuaternion(botten[0].quaternion).add(botten[0].position);

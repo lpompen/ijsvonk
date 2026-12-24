@@ -42,10 +42,6 @@ h1 { font-size: 9.6rem; } h2 { font-size: 5.6rem; }
 /* rit */
 #hud { position: absolute; inset: var(--t) var(--r) auto var(--l); height: 0; z-index: 2; pointer-events: none; }
 #stand { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1rem; }
-#schilden { display: flex; gap: .6rem; }
-#schilden svg { width: 4.8rem; height: 5.2rem; }
-#schilden { --schild1: #5cc8ff; --schild2: #1d78d6; }
-#schilden .weg { --schild1: #0b1f3d; --schild2: #0b1f3d; opacity: .5; transform: scale(.8); }
 #voortgang { position: absolute; left: 50%; top: 0; width: 44rem; margin-left: -22rem; text-align: center; }
 #baan-naam { display: inline-block; padding: .4rem 1.8rem; font-size: 2.4rem; background: rgb(11 31 61 / .86); clip-path: polygon(0 0, 100% 0, calc(100% - 1.2rem) 100%, 1.2rem 100%); }
 #balk { height: 2.4rem; margin-top: -.1rem; padding: .5rem; background: rgb(11 31 61 / .86); transform: skewX(-18deg); overflow: hidden; }
@@ -62,10 +58,17 @@ h1 { font-size: 9.6rem; } h2 { font-size: 5.6rem; }
 .duim.in span { transform: scale(.92); background: var(--koel); }
 .duim.wijs span { background: linear-gradient(#57d98a calc(100% - .9rem), #1e8a4c 0); animation: klop .5s infinite alternate; }
 #stuur-links { left: calc(var(--l) - 2.4rem); } #stuur-rechts { left: calc(var(--l) + 13.2rem); }
-#stuur-spring { right: calc(var(--r) - 2.4rem); width: 18rem; }
+#stuur-spring { right: calc(var(--r) - 2.4rem); } #stuur-gooi { right: calc(var(--r) + 13.2rem); }
 #stuur-spring span { left: auto; right: 2.2rem; background: linear-gradient(var(--vuur) calc(100% - .9rem), #b9480a 0); }
 #stuur-spring.in span { background: var(--gloed); }
 #stuur-spring.salto span { color: var(--nacht); background: linear-gradient(#ffe25a calc(100% - .9rem), #f29a1f 0); animation: klop .25s infinite alternate; }
+/* sneeuwbal: de ring loopt vol tijdens het opladen; dof zolang hij laadt */
+#stuur-gooi span { background: linear-gradient(#dff1fc calc(100% - .9rem), #7fb2d6 0); }
+#stuur-gooi.in span { background: var(--koel); }
+#stuur-gooi.wijs span { background: linear-gradient(#57d98a calc(100% - .9rem), #1e8a4c 0); }
+.duim .ring { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--vuur); stroke-width: 9; stroke-dasharray: 100 100; }
+#stuur-gooi.laadt span { color: #c5d6e6; background: linear-gradient(#6f8ba6 calc(100% - .9rem), #3c5976 0); }
+#stuur-gooi.laadt svg:first-child { opacity: .6; }
 @keyframes klop { to { transform: scale(1.12); } }
 #hint { position: absolute; z-index: 2; left: 50%; top: 14rem; transform: translateX(-50%) skewX(-8deg); padding: .8rem 3.2rem 1rem; font-size: 5.2rem; font-weight: 800; font-style: italic; white-space: nowrap;
   color: var(--nacht); background: var(--vuur); pointer-events: none; }

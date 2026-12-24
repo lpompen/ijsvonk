@@ -3,13 +3,12 @@ export const TIK = 1 / 60;
 
 export const I = Object.freeze({
   maxStappen: 5,
-  schilden: 3,
   trekMin: 24,
   trekVol: 120,
   basisSnelheid: 10,
   snelheidPerGebied: 2.5,
   lijn: 3,
-  stuurStappen: 18,
+  stuurStappen: 30, // 0,5 s
   sprongDuur: 1.0,
   sprongTop: 2.0,
   schansDuur: 1.6,

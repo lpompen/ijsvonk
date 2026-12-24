@@ -10,7 +10,7 @@ const BUFFER = Math.round(0.15 / TIK); // springdruk vlak voor de landing wordt 
 export function nieuweRit(level) {
   return {
     level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0,
-    schilden: I.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
+    schilden: level.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
     // intern
     vast: 0, weg: 0, turbosGehad: new Set(),
     wissel: null, stuurWacht: 0, sprongWacht: false, saltoWacht: false, saltoGehad: false, uit: 0,
@@ -86,7 +86,8 @@ function beweeg(s, meld) {
   if (s.wissel) {
     const w = s.wissel;
     w.n++;
-    s.x = I.lijn * (w.van + ((s.lijnDoel - w.van) * w.n) / I.stuurStappen);
+    const u = w.n / I.stuurStappen; // vloeiend op gang en tot stilstand
+    s.x = I.lijn * (w.van + (s.lijnDoel - w.van) * u * u * (3 - 2 * u));
     if (w.n >= I.stuurStappen) s.wissel = null;
   }
   const L = s.lucht;

@@ -96,6 +96,7 @@ export function maakUi(acties) {
         el('balk').setAttribute('aria-valuenow', Math.round(p));
       });
       zet('munten', s.munten, n => { el('rit-munten-tekst').textContent = n; });
+      zet('schildplekken', s.level.schilden, n => schilden.forEach((e, i) => { e.style.display = i < n ? '' : 'none'; }));
       zet('schilden', s.schilden, n => {
         schilden.forEach((e, i) => e.classList.toggle('weg', i >= n));
         el('schilden').setAttribute('aria-label', `${n} ${n === 1 ? 'schild' : 'schilden'}`);

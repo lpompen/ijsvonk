@@ -2,6 +2,7 @@
 import { I, TIK } from './config.js';
 import { LEVELS, levelVoor, veiligeLijn } from './levels.js';
 import { nieuweRit, stapTik } from './sim.js';
+import { kiekje, tussenstand, rustigeTijd } from './tussen.js';
 import { maakInvoer } from './invoer.js';
 import { maakView } from './view3d.js';
 import { maakUi } from './ui.js';
@@ -15,7 +16,7 @@ const minderBeweging = matchMedia('(prefers-reduced-motion: reduce)');
 
 let data = laad();
 let fase = 'kaart';                 // kaart, winkel, instellingen, rit, pauze
-let state = null, acc = 0, laatst = performance.now(), verdiend = 0;
+let state = null, vorig = null, acc = 0, laatst = performance.now(), verdiend = 0;
 let gebied = 0, sleeNr = 0, akkoord = false, nietBewaard = false, spanning = 0, staand = false;
 let view = null, wachtendeWorker = null, wilVerversen = false;
 let handmatig = false, botAan = false;   // alleen via ?dev
@@ -39,7 +40,7 @@ function toonRit() {
   ui.toon(naam);
 }
 function begin(n) {
-  state = nieuweRit(levelVoor(n));
+  state = nieuweRit(levelVoor(n)); vorig = null;
   fase = 'rit'; acc = 0; spanning = 0;
   invoer.wis(); audio.stopAlles(); audio.hervat();
   ui.zetUitleg(true); ui.rit(state, false); toonRit();
@@ -123,6 +124,7 @@ function bot(s) {
 function stap() {
   const oud = state.status;
   const druk = invoer.neem();
+  vorig = kiekje(state);
   for (const e of stapTik(state, botAan ? bot(state) : druk)) {
     if (GELUID[e.type]) audio.speel(GELUID[e.type]);
     view?.event(e);
@@ -148,13 +150,13 @@ function teken(dt) {
       spanning = trap;
     }
     ui.rit(state, saltoKan(state)); toonHint(state);
-    view?.teken(state, dt, { modus: opStart ? 'start' : 'rit', trek, slee });
+    view?.teken(handmatig ? state : tussenstand(vorig, state, Math.max(0, acc) / TIK), dt, { modus: opStart ? 'start' : 'rit', trek, slee });
     if (fase === 'rit' && state.status === 'winst' && state.level.n === LEVELS.length) ui.vuurwerk(dt);
   }
 }
 function beeld(nu) {
   requestAnimationFrame(beeld);
-  const dt = Math.max(0, (nu - laatst) / 1000);
+  const dt = rustigeTijd(Math.max(0, (nu - laatst) / 1000));
   laatst = nu;
   if (staand) return;
   if (fase === 'rit' && !handmatig) {

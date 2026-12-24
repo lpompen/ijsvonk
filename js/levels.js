@@ -47,7 +47,7 @@ function maakBaan(n) {
   const b = basis(g);
   const B = 3 + g;
   const S = n <= 2 ? 0 : 1 + (g >= 2) + (r >= 5);
-  const W = n === 1 ? 0 : 2 + g + Math.floor(r / 4);
+  const W = n === 1 ? 0 : 2 + g + Math.floor(r / 4) + Math.floor(n / 7); // vanaf baan 7 steeds voller
   const wagens = n < 4 ? 0 : Math.floor(W / 2);
 
   const rnd = mulberry32(ZAAD[n - 1]);
@@ -71,7 +71,8 @@ function maakBaan(n) {
   } while (n > 1 && drieOpRij(rij));
 
   // Ritme: een eigen rij factoren per baan.
-  const D = 3.3 - 0.3 * g - 0.03 * r;
+  const D = n < 6 ? 3.3 - 0.03 * r : 3 - 0.35 * g - 0.04 * r;
+  const kort = n < 6 ? 1.5 : 1.4 - 0.1 * g, lang = n < 6 ? 1.9 : 1.75 - 0.1 * g; // lang: ruimte voor twee lijnwissels van 0,5 s
   let f;
   do f = rij.slice(1).map(() => kies([0.8, 1, 1.3]));
   while (n >= 4 && new Set(f).size < 2);
@@ -93,8 +94,8 @@ function maakBaan(n) {
     if (i > 0) {
       const vorige = rij[i - 1];
       let gat = n === 1 ? 3.6 : D * f[i - 1];
-      gat = Math.max(gat, vorige === 'schans' ? 2.8 : 1.5);
-      if (soort === 'wagen' || o.lijnen?.length === 2) gat = Math.max(gat, 1.9);
+      gat = Math.max(gat, vorige === 'schans' ? 2.8 : kort);
+      if (soort === 'wagen' || o.lijnen?.length === 2) gat = Math.max(gat, lang);
       if (soort === 'schans') gat = Math.max(gat, 1.6);
       t += gat;
     }
@@ -102,7 +103,7 @@ function maakBaan(n) {
     return o;
   });
 
-  const level = { n, g, r, b, lengte: b * (t + (rij.at(-1) === 'schans' ? 3.5 : 3)), objecten, turbos: [], munten: B + S };
+  const level = { n, g, r, b, schilden: n < 6 ? 3 : 2, lengte: b * (t + (rij.at(-1) === 'schans' ? 3.5 : 3)), objecten, turbos: [], munten: B + S };
   zetTurbos(level);
   return level;
 }
@@ -110,12 +111,12 @@ function maakBaan(n) {
 // Versnellingsstroken op één lijn: altijd een eindsprint, vanaf baan 9 en 17 ook onderweg. Daarna schuift de rest op,
 // zodat er na de versnelling minstens een seconde op gewone snelheid overblijft vóór het volgende object.
 function zetTurbos(level) {
-  const { n, b, objecten, turbos } = level, rnd = mulberry32(5000 + n * 77);
+  const { n, g, b, objecten, turbos } = level, na = g ? 2.7 : 3.2, rnd = mulberry32(5000 + n * 77);
   const plekken = new Set([objecten.length]), aantal = 1 + Math.min(2, Math.floor((n - 1) / 8));
   while (plekken.size < aantal) plekken.add(1 + Math.floor(rnd() * (objecten.length - 1)));
   for (const i of [...plekken].sort((a, c) => a - c)) {
     const vorige = objecten[i - 1], z = vorige.z + b * (vorige.soort === 'schans' ? 2.5 : 1.2), eind = i === objecten.length;
-    const nodig = z + b * (eind ? 2.4 : 3.2) - (eind ? level.lengte : objecten[i].z);
+    const nodig = z + b * (eind ? 2.4 : na) - (eind ? level.lengte : objecten[i].z);
     if (nodig > 0) {
       for (const o of objecten.slice(i)) o.z += nodig;
       level.lengte += nodig;

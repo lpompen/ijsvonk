@@ -139,7 +139,11 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
   const zonR = new THREE.Vector3(), zonX = new THREE.Vector3(), zonY = new THREE.Vector3();
   let kwal = 0, somT = 0, somN = 0, beeldtijd = 0, vorigeKlok = 0, breed = 0, hoog = 0, wachtMeet = 0;
   const sBuf = new THREE.Color();
-  const RATIO = [1.75, 1.75, 1.25, 1];
+  // Tablets beginnen een trede zuiniger; de trede waarop het vorige keer goed liep wordt onthouden (en steeds één beter geprobeerd).
+  const RATIO = [1.75, 1.4, 1.2, 1], ZONDER_SCHADUW = 4, BEWAAR = 'ijsvonk.beeld';
+  let vuil = true; new ResizeObserver(() => { vuil = true; }).observe(canvas);
+  kwal = navigator.maxTouchPoints > 1 ? 1 : 0;
+  try { kwal = Math.min(ZONDER_SCHADUW, max(kwal, (+localStorage.getItem(BEWAAR) || 0) - 1)); } catch { /* dan de standaard */ }
 
   function zetSfeer(g) {
     if (g === gebiedNu) return;
@@ -180,12 +184,15 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
   function zetLevel(nieuw) {
     if (level !== nieuw || !w) {
       ruimOp(); level = nieuw; zetSfeer(level.g); w = maakWereld(level); scene.add(w.groep);
+      // schaduw alleen tussen twee ritten uitzetten: alle shaders worden dan opnieuw gebouwd
+      if (kwal >= ZONDER_SCHADUW && zon.castShadow) { zon.castShadow = false; zon.shadow.map?.dispose(); zon.shadow.map = null; }
       const n = w.lampen.length, tot = n + w.wagens.length, p = new Float32Array(tot * 3), k = new Float32Array(tot * 3), m = new Float32Array(tot);
       w.lampen.forEach((l, i) => { p.set([l.x, l.y, l.z], i * 3); kl.set(l.kleur).toArray(k, i * 3); m[i] = l.maat; });
       for (let i = n; i < tot; i++) { kl.set('#ff9a20').toArray(k, i * 3); m[i] = 2.4; }
       zwaai0 = n; const g = gloed.geometry = new THREE.BufferGeometry();
       g.setAttribute('position', dyn(p, 3)); g.setAttribute('aK', new THREE.BufferAttribute(k, 3)); g.setAttribute('aM', dyn(m, 1));
       U.uFinish.value = level.lengte; wachtMeet = 1.5;
+      renderer.compile(scene, camera);   // nu, niet halverwege de rit
     }
     herstel();
   }
@@ -413,23 +420,21 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     for (let i = s.i0; i < s.i1; i++) { popBron.fromArray(s.rust, i * 16); popM.makeTranslation(0, rustig ? 0 : 0.45 * abs(sin(tijd * 6 + i * 1.7)), 0).multiply(popBron); s.zet(i, popM); }
   }
 
-  // --- zelfregeling: gemiddeld > 22 ms over 2 s kost eerst de schaduwkaart, dan scherpte
+  // --- zelfregeling: gemiddeld > 19 ms over 1 s kost scherpte, pas daarna (volgende rit) de schaduwkaart
   function meet(modus) {
     const nu = performance.now(), d = nu - vorigeKlok; vorigeKlok = nu;
     if (d > 250 || d <= 0) return;
     if (wachtMeet > 0) { wachtMeet -= d / 1000; return; }
     if (modus !== 'rit') { beeldtijd = beeldtijd ? mix(beeldtijd, d, 0.05) : d; return; }
     somT += d; somN++;
-    if (somT < 2000) return;
+    if (somT < 1000) return;
     beeldtijd = somT / somN; somT = somN = 0;
-    if (beeldtijd > 22 && kwal < 3) { kwal++; pasKwaliteit(); wachtMeet = 1; }
-  }
-  function pasKwaliteit() {
-    if (kwal >= 1 && zon.castShadow) { zon.castShadow = false; zon.shadow.map?.dispose(); zon.shadow.map = null; }
-    breed = 0;
+    if (beeldtijd > 19 && kwal < ZONDER_SCHADUW) { kwal++; vuil = true; wachtMeet = 0.5; try { localStorage.setItem(BEWAAR, kwal); } catch { /* alleen deze keer */ } }
   }
   function maat() {
-    const b = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight, r = min(window.devicePixelRatio || 1, RATIO[kwal]);
+    if (!vuil) return;                 // clientWidth lezen dwingt anders elk beeld een nieuwe opmaak af
+    vuil = false;
+    const b = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight, r = min(window.devicePixelRatio || 1, RATIO[min(kwal, 3)]);
     if (b === breed && h === hoog && r === renderer.getPixelRatio()) return;
     breed = b; hoog = h; renderer.setPixelRatio(r); renderer.setSize(b, h, false);
   }

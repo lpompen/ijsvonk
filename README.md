@@ -1,4 +1,4 @@
-# IJsvonk 1.1.0
+# IJsvonk 1.2.0
 
 Een winterrace voor 6+: veertig slingerende skihellingen in vier gebieden, turbostroken, schansen met salto's en zes verschillende sleeën. Geen accounts, reclame of muziek.
 
@@ -8,4 +8,4 @@ Start lokaal vanuit deze map met `python -m http.server 8812 --bind 127.0.0.1` e
 
 Controleer met `node --test tests/*.test.js`, `node tests/bot.js` en `node tests/kind.js`. Voor de PNG-iconen is alleen Node nodig: `node assets/icons/maak_icons.cjs`. Publicatie is een aparte, expliciete actie via `tests/publish_pages.py`; dit script start niet met de tests.
 
-`js/` bevat de spelmodules en de lokale 3D-bibliotheek, `assets/icons/` de eigen iconen, `tests/` de controles. `manifest.webmanifest` en `sw.js` verzorgen installatie en offline opslag. De versiebron is `js/versie.js`: **1.1.0**. De zichtbare versie staat in het spelvenster. Online staat het spel op <https://lpompen.github.io/ijsvonk/>.
+`js/` bevat de spelmodules en de lokale 3D-bibliotheek, `assets/icons/` de eigen iconen, `tests/` de controles. `manifest.webmanifest` en `sw.js` verzorgen installatie en offline opslag. De versiebron is `js/versie.js`: **1.2.0**. De zichtbare versie staat in het spelvenster. Online staat het spel op <https://lpompen.github.io/ijsvonk/>.

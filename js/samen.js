@@ -73,7 +73,8 @@ export function maakRace(ik, spelers, begin = 0) {
     ontvang(msg, nu = 0) {
       if (!msg || msg.t !== 'S' || !msg.s || typeof msg.s !== 'object') return;
       for (const p of [...stand.keys()]) if (p !== ik && !Object.hasOwn(msg.s, p)) weg(p);
-      for (const [p, a] of Object.entries(msg.s)) if (+p !== ik) zet(+p, a, nu);
+      // Dezelfde stand nog eens (de gastheer zond net voordat de nieuwe binnenkwam) overslaan: anders staat die slee 0,1 s stil.
+      for (const [p, a] of Object.entries(msg.s)) if (+p !== ik && !(a?.[4] === 'rijdt' && a[0] === stand.get(+p)?.z)) zet(+p, a, nu);
     },
     // Uitslag: wie binnen is op eigen racetijd (eerlijk bij vertraging), daarna wie nog rijdt op afstand.
     uitslag() {

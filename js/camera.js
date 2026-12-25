@@ -24,7 +24,7 @@ export function stapCamera(cam, state, dt, { rustig = false } = {}) {
   const deel = (tau) => 1 - Math.exp(-dt / tau);
   const volg = deel(rustig ? 0.3 : 0.15);
   cam.x += (state.x - cam.x) * volg;
-  cam.h += (state.h - cam.h) * volg;
+  cam.h += (Math.max(0, state.h) - cam.h) * volg;   // valt de slee in een kloof (h < 0), dan blijft de camera boven de grond
   // Op een route loopt de piste schuin weg van de middellijn: sta en kijk waar de eigen route daar ligt.
   // In de vlucht naar de andere route draait de camera mee naar de landingsplek.
   const { level, lucht: L } = state, hier = uitwijk(level, state.z);

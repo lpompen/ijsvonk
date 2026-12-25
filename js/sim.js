@@ -18,6 +18,9 @@ export function nieuweRit(level, { race = false } = {}) {
     level, status: 'start', stap: 0, t: 0, v: 0, z: 0, x: 0, h: 0, lijnDoel: 0, route: 0,
     schilden: level.schilden, munten: 0, lucht: null, salto: null, verwerkt: new Set(), turbo: null, einde: null,
     verjaagd: new Set(), bal: null, balKlaar: 1,
+    // 2.2: null, of zodra de slee in een kloof valt { id, z, x, u }: de kloof, de plek van de val (x t.o.v. de middellijn) en
+    // de voortgang u 0..1 over I.valStappen. Tijdens de val zakt h onder nul (tot -I.valDiepte); daarna is de status 'verlies'.
+    val: null,
     // intern; lx = dwarspositie binnen de eigen route (x zonder de uitwijk)
     lx: 0, kracht: 0, vast: 0, weg: 0, turbosGehad: new Set(),
     wissel: null, stuurWacht: 0, sprongWacht: false, saltoWacht: false, saltoGehad: false, uit: 0,
@@ -44,6 +47,21 @@ export function balDoel(s) {
 }
 
 const opLijn = (x, lijn) => Math.abs(x - lijn * I.lijn) <= I.smal;
+
+// Kloven (2.2, spec §3). Baan 1-40 en de racebanen hebben er geen.
+const klovenVan = new WeakMap();
+function kloven(level) {
+  let lijst = klovenVan.get(level);
+  if (!lijst) klovenVan.set(level, (lijst = level.objecten.filter((o) => o.soort === 'kloof')));
+  return lijst;
+}
+// De kloof op de eigen route waar de slee nu in of boven is (z binnen de kloof), of undefined.
+const kloofBij = (s) => kloven(s.level).find((o) => s.z >= o.z && s.z <= o.z + o.lang && opRoute(s, o));
+// De kloof waar de slee in ligt als hij nu op de grond staat: niet op de brug. Tijdens een lijnwissel telt de werkelijke x.
+export function kloofOnder(s) {
+  const o = kloofBij(s);
+  return o && !(o.brug !== undefined && opLijn(s.lx, o.brug)) ? o : undefined;
+}
 // Eerstvolgende schans waarvan de slee op de aanloop staat (een smalle schans alleen op zijn eigen lijn).
 const aanloop = (s) => s.level.objecten.find((o) => o.soort === 'schans' && !s.verwerkt.has(o.id) && opRoute(s, o)
   && s.z >= o.z - I.schansAanloop && s.z < o.z && (o.lijn === undefined || opLijn(s.lx, o.lijn)));
@@ -83,7 +101,7 @@ function land(s, meld) {
     s.salto = null;
     meld('wiebel');
   }
-  if (s.sprongWacht && s.status === 'rijdt') startSprong(s, meld);
+  if (s.sprongWacht && s.status === 'rijdt' && !kloofOnder(s)) startSprong(s, meld); // landen in een kloof is vallen, niet doorstuiteren
   s.sprongWacht = false;
 }
 
@@ -198,6 +216,16 @@ export function stapTik(state, invoer = {}) {
     eindig('verlies');
     return true;
   };
+  // Valregel (2.2): op de grond in een kloof en niet op de brug = vallen. Eén leven: schild of turbo redden niet.
+  const valt = () => {
+    const o = s.status === 'rijdt' && !s.lucht && kloofOnder(s);
+    if (!o) return false;
+    s.val = { id: o.id, z: s.z, x: s.x, u: 0 };
+    s.wissel = s.salto = null; s.stuurWacht = 0;
+    meld('val', o.id);
+    eindig('verlies');
+    return true;
+  };
 
   if (s.status === 'start') {
     if (invoer.start == null) return events;
@@ -221,6 +249,7 @@ export function stapTik(state, invoer = {}) {
 
   // 1 invoer
   land(s, meld);
+  if (valt()) return events; // geland in een kloof: een springdruk op hetzelfde moment redt niet
   if (s.status === 'rijdt') {
     stuur(s, invoer, meld);
     spring(s, invoer, meld);
@@ -234,11 +263,19 @@ export function stapTik(state, invoer = {}) {
   if (s.status === 'rijdt') {
     s.weg += versnelling(s); // in stappen op gewone snelheid
     s.z = s.vast * s.weg * TIK;
-  } else s.z += s.v * TIK * (1 - s.uit / I.uitslagStappen);
+  } else s.z += s.v * TIK * Math.max(0, 1 - s.uit / (s.val ? I.valStappen : I.uitslagStappen));
   beweeg(s, meld);
 
   if (s.status === 'uitglijden') {
-    if (++s.uit >= I.uitslagStappen) s.status = s.einde;
+    const V = s.val;
+    if (V) { // vallen: nog een stukje vooruit, maar niet door de overkant van de kloof heen; de slee zakt weg
+      const o = kloven(s.level).find((q) => q.id === V.id);
+      s.z = Math.max(V.z, Math.min(s.z, o.z + o.lang - 1));
+      V.u = Math.min(1, (s.uit + 1) / I.valStappen);
+      s.h = -I.valDiepte * V.u * V.u;
+      zetX(s);
+    }
+    if (++s.uit >= (V ? I.valStappen : I.uitslagStappen)) s.status = s.einde;
     return events;
   }
 
@@ -298,6 +335,7 @@ export function stapTik(state, invoer = {}) {
       meld('munt', o.id);
     }
   }
+  if (valt()) return events;
   // Samenkomst: voorbij zE is er weer één baan; de lijn blijft dezelfde.
   if (s.route && uitwijk(s.level, s.z) === 0) s.route = 0;
 
@@ -310,10 +348,11 @@ export function stapTik(state, invoer = {}) {
 export function botInvoer(s, metTurbo = false, metBal = false) {
   const invoer = {};
   const open = s.level.objecten.filter((o) => o.z > s.z && !s.verwerkt.has(o.id) && opRoute(s, o) && !s.verjaagd.has(o.id));
-  const stuurDoel = open.find((o) => o.s || o.lijn !== undefined || o.soort === 'blok' || o.soort === 'splits');
+  const stuurDoel = open.find((o) => o.s || o.lijn !== undefined || o.brug !== undefined || o.soort === 'blok' || o.soort === 'splits');
   const turbo = metTurbo && s.level.turbos.find((t) => t.z > s.z && opRoute(s, t));
   const eerstTurbo = turbo && !(open[0] && open[0].z < turbo.z);
-  if ((stuurDoel || eerstTurbo) && !s.wissel) {
+  // Op een brug wordt niet gestuurd: eerst eraf.
+  if ((stuurDoel || eerstTurbo) && !s.wissel && kloofBij(s)?.brug === undefined) {
     const lijn = eerstTurbo ? turbo.lijn
       : stuurDoel.soort === 'splits' ? s.level.splitsingen.find((q) => q.id === stuurDoel.splits).goud : veiligeLijn(stuurDoel, s.lijnDoel);
     if (lijn > s.lijnDoel) invoer.rechts = true;
@@ -322,6 +361,8 @@ export function botInvoer(s, metTurbo = false, metBal = false) {
   const eerst = open[0];
   if (s.lucht?.soort === 'schans') invoer.spring = !s.saltoGehad;
   else if (eerst?.soort === 'balk' && !s.lucht && (eerst.z - s.z) / s.v <= 0.5) invoer.spring = true;
+  // Kloof zonder brug: afzetten in het midden van het sprongvenster, dan ligt de landing even ver achter de kloof als de afzet ervoor.
+  else if (eerst?.soort === 'kloof' && eerst.brug === undefined && !s.lucht && eerst.z - s.z <= (s.v * I.sprongDuur - eerst.lang) / 2) invoer.spring = true;
   if (metBal && s.balKlaar >= 1 && balDoel(s)) invoer.gooi = true;
   return invoer;
 }

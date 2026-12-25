@@ -2,7 +2,7 @@
 // Wereldassen zoals three.js: x = rechts, y = omhoog, vooruit = -z.
 // hoek = koers (rad, + is naar rechts; een object dat naar -z kijkt krijgt rotation.y = -hoek).
 // kromming = koersverandering per meter (+ = bocht naar rechts). helling = rad, negatief is bergaf.
-import { mulberry32, uitwijk, tempo } from './levels.js';
+import { mulberry32, uitwijk, tempo, landVan, vormNr } from './levels.js';
 import { I } from './config.js';
 
 const STAP = 0.5; // m tussen de punten van de tabel
@@ -12,7 +12,7 @@ const HALF = 4.6; // halve pistebreedte
 const NEUS = 1.6; // halve breedte van de punt van het bos op het keuzepunt
 const EIND = 6; // zoveel meter achter de schans houdt een doodlopende piste op
 const HOOGST = 3.2; // m: zoveel ligt een route hooguit boven of onder de middellijn
-// Per gebied: grootste koers (rad), krapste bochtstraal (m), daling, glooiing en extra steilte bij een turbo.
+// Per landschap (landVan(g)): grootste koers (rad), krapste bochtstraal (m), daling, glooiing en extra steilte bij een turbo.
 const VORM = [
   { koers: 0.5, straal: 60, daling: 0.17, golf: 0.035, steil: 0.1 },
   { koers: 0.55, straal: 64, daling: 0.14, golf: 0.025, steil: 0.06 }, // haven: gebouwen staan niet op een steile helling
@@ -27,15 +27,17 @@ const steilte = (f) => 1 + (f > 1 ? 1.7 : 2.2) * (f - 1);
 const vlucht = (level) => I.schansDuur * level.b * 1.3;
 
 // Bochten {van, lengte, draai}: om en om links en rechts, nooit op een schans of tijdens de schansvlucht.
+// 2.2: ook een kloof ligt recht (8 m ervoor tot 8 m erna): een brug is een rechte plank en een sprong vraagt een recht stuk.
 export function bochten(level) {
-  const { koers, straal } = VORM[level.g], rnd = mulberry32(9000 + level.n * 131), uit = [];
-  const recht = level.objecten.filter((o) => o.soort === 'schans')
-    .map((o) => [o.z - 2 * I.schansAanloop, o.z + vlucht(level) + 5]);
+  const nr = vormNr(level), { koers, straal } = VORM[landVan(level.g)], rnd = mulberry32(9000 + nr * 131), uit = [];
+  const recht = level.objecten.filter((o) => o.soort === 'schans' || o.soort === 'kloof')
+    .map((o) => (o.soort === 'schans' ? [o.z - 2 * I.schansAanloop, o.z + vlucht(level) + 5] : [o.z - 8, o.z + o.lang + 8]))
+    .sort((p, q) => p[0] - q[0]);
   const vakken = [];
   let van = RECHT;
-  for (const [a, b] of recht) { vakken.push([van, a]); van = b; }
+  for (const [a, b] of recht) { vakken.push([van, a]); van = Math.max(van, b); }
   vakken.push([van, level.lengte - RECHT]);
-  let hoek = 0, kant = level.n % 2 ? 1 : -1;
+  let hoek = 0, kant = nr % 2 ? 1 : -1;
   for (const [begin, eind] of vakken) {
     let z = begin;
     while (eind - z > 22) {
@@ -50,7 +52,7 @@ export function bochten(level) {
 }
 
 function maakTabel(level) {
-  const v = VORM[level.g], b = bochten(level), n = Math.ceil((level.lengte + VERDER) / STAP) + 2;
+  const v = VORM[landVan(level.g)], b = bochten(level), n = Math.ceil((level.lengte + VERDER) / STAP) + 2, nr = vormNr(level);
   const vlak = level.objecten.filter((o) => o.soort === 'schans').map((o) => [o.z - 8, o.z + vlucht(level) + 2]);
   const T = { n, x: new Float64Array(n), y: new Float64Array(n), z: new Float64Array(n), hoek: new Float64Array(n), krom: new Float64Array(n), daal: new Float64Array(n), links: new Float64Array(n), rechts: new Float64Array(n) };
   const trap = (z, a, e, rand) => vloei((z - a) / rand) * vloei((e - z) / rand);
@@ -66,7 +68,7 @@ function maakTabel(level) {
     for (const [a, e] of vlak) rustig = Math.max(rustig, trap(z, a - 10, e + 10, 10));
     T.hoek[i] = hoek; T.krom[i] = krom;
     const f = tempo(level, z, 0), eigen = Math.abs(f - 1) / 0.3; // op een helling geen glooiing: de helling zelf moet te zien zijn
-    T.daal[i] = -klem(v.daling * steilte(f) + v.steil * steil + v.golf * vloei((z - RECHT) / 30) * (1 - steil) * (1 - rustig) * (1 - klem(eigen, 0, 1)) * Math.sin(z / 15 + level.n), 0.06, 0.37);
+    T.daal[i] = -klem(v.daling * steilte(f) + v.steil * steil + v.golf * vloei((z - RECHT) / 30) * (1 - steil) * (1 - rustig) * (1 - klem(eigen, 0, 1)) * Math.sin(z / 15 + nr), 0.06, 0.37);
     if (i) {
       const m = (hoek + T.hoek[i - 1]) / 2;
       T.x[i] = T.x[i - 1] + STAP * Math.sin(m); T.z[i] = T.z[i - 1] + STAP * Math.cos(m);
@@ -128,6 +130,28 @@ export function buiten(level, z, x) {
     return Math.max(ax - u - HALF, bos - ax);
   }
   return ax - HALF;
+}
+
+// Kloven (2.2, spec §3 en §4), voor het beeld; de valregel zelf staat in sim.js. x = dwars t.o.v. de middellijn, zoals overal hier.
+// kloofBij(level, z, x = 0, uit = {}) -> null als (z, x) niet bij een kloof ligt, anders uit = { o, diep, brug, opBrug }:
+//   o       het kloof-object { id, z, lang, brug?, route? }: de kloof loopt van o.z tot o.z + o.lang
+//   diep    1 = hier is de piste weg (volle diepte); naast de piste loopt het over KLOOF_UITLOOP m af naar 0 (de kloof loopt
+//           het land in). Een kloof op één route (o.route) bestaat alleen aan die kant van het bos: aan de andere kant null.
+//   brug    x van het midden van de brug (met de uitwijk van de route erin), of null als de kloof geen brug heeft
+//   opBrug  true als x op de brug ligt; de brug is één lijn breed (I.lijn) en het gat loopt eronder door (diep blijft 1)
+export const KLOOF_UITLOOP = 14;
+const klovenVan = new WeakMap();
+export function kloofBij(level, z, x = 0, uit = {}) {
+  let lijst = klovenVan.get(level);
+  if (!lijst) klovenVan.set(level, (lijst = level.objecten.filter((o) => o.soort === 'kloof')));
+  const o = lijst.find((q) => z >= q.z && z <= q.z + q.lang && (!q.route || x * q.route > 0));
+  if (!o) return null;
+  const midden = (o.route ?? 0) * uitwijk(level, z), dwars = x - midden;
+  const naarBos = !!o.route && dwars * o.route < 0; // tussen de routes is maar een paar meter bos: daar houdt de kloof snel op
+  uit.o = o; uit.diep = 1 - vloei((Math.abs(dwars) - HALF) / (naarBos ? 3 : KLOOF_UITLOOP));
+  uit.brug = o.brug === undefined ? null : midden + o.brug * I.lijn;
+  uit.opBrug = uit.brug !== null && Math.abs(x - uit.brug) <= I.lijn / 2;
+  return uit;
 }
 
 const lijnpunt = {};

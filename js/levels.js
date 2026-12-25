@@ -1,4 +1,5 @@
-// De 40 banen (spec 1.0 §6, spec 2.0 §1-§3). Puur en deterministisch: alleen mulberry32 met een vast zaad per baan.
+// De 100 banen (spec 1.0 §6, spec 2.0 §1-§3, spec 2.2 §1-§3). Puur en deterministisch: alleen mulberry32 met een vast zaad per baan.
+// Baan 1-40 en de racebanen liggen vast (tests/levels.test.js, hash): alles van 2.2 zit achter `nieuw` (n > 40).
 import { I, basis } from './config.js';
 
 export const GEBIEDEN = [
@@ -6,7 +7,17 @@ export const GEBIEDEN = [
   { naam: 'Avondhaven' },
   { naam: 'Watervalravijn' },
   { naam: 'Noorderlicht' },
+  { naam: 'Ochtendgloed' },
+  { naam: 'Stormhaven' },
+  { naam: 'Nevelkloof' },
+  { naam: 'Maanvallei' },
+  { naam: 'Gouden ravijn' },
+  { naam: 'Vonkentop' },
 ];
+// Landschap van gebied g (0 gletsjer, 1 haven, 2 ravijn, 3 noorderlichtland): de vorm. Licht en lucht kiest het beeld per gebied.
+export const landVan = (g) => [0, 1, 2, 3, 0, 1, 2, 3, 2, 0][g];
+// Het getal waar baanvorm en decor hun toeval op baseren. Een racebaan houdt dat van 2.1 (41 + g), ook nu zijn n 101 + g is.
+export const vormNr = (level) => (level.race ? 41 + level.g : level.n);
 
 // Eén zaad per baan. Een baan te zwaar of te saai: eerst hier een ander getal (controle: tests/kind.js).
 const ZAAD = [
@@ -14,7 +25,37 @@ const ZAAD = [
   1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020,
   1021, 1022, 1023, 1024, 1025, 4026, 1027, 1028, 1029, 1030,
   1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040,
+  1041, 1042, 1243, 1044, 1045, 1046, 1047, 1048, 1949, 2850,
+  1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 2160,
+  1061, 1062, 1063, 1064, 1065, 1066, 1067, 1068, 1369, 1070,
+  1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080,
+  1081, 1682, 1283, 2284, 2185, 1686, 1487, 4488, 2389, 2790,
+  1091, 1092, 1093, 1094, 1095, 1696, 1097, 1098, 1099, 1800,
 ];
+
+// Kloven per baan, 41 tot en met 100 (spec 2.2 §3); de volgorde op de baan komt uit het zaad.
+// s sprongkloof · b brede kloof met brug · x schanskloof (brede schans) · n schanskloof (smalle schans, één lijn)
+// d dubbele sprongkloof · z zigzagbruggen · r sprongkloof op een route · R brug op een route
+const KLOVEN = [
+  's', 'ss', 's', 'b', 'sb', 'b', 'bs', 's', 'bb', 'sb',
+  'xs', 'bx', 'sb', 'xb', 'ns', 'bn', 'sx', 'nb', 'bs', 'xn',
+  'ds', 'rb', 'xd', 'Rsx', 'db', 'nr', 'bxs', 'Rx', 'snb', 'rdb',
+  'zs', 'dz', 'xrz', 'zn', 'Rd', 'zxs', 'nbz', 'rzs', 'zbx', 'dzn',
+  'szx', 'dRn', 'zrs', 'ndz', 'bsn', 'Rzs', 'dnb', 'xsb', 'rdz', 'zsn',
+  'szx', 'zrnd', 'nsz', 'Rzsx', 'zdn', 'szrx', 'xbRs', 'dzxr', 'sRzn', 'zdrn',
+];
+// Richtwaarden van baan 41 naar baan 100 (spec 2.2 §2). Hiermee en met ZAAD stel je zwaarte en ritduur bij (tests/kind.js, tests/bot.js).
+const RITME = { D: [1.55, 1.3], kort: [1.15, 1.05], lang: [1.5, 1.4] }; // s tussenruimte
+const STUUR = [3, 7, 4, 3, 4, 4]; // stuurobjecten (blok, wagen, dier) op de gewone baan, per gebied 4-9; de eindbaan heeft er één meer
+const ANDERS = [2, 3, 3, 2, 2, 3]; // dieren en wagens op de andere route van een splitsing, per gebied 4-9 (geen blokken: de kloven wegen al)
+const TURBOS = [4, 4, 5, 5, 4, 5]; // turbostroken onderweg, per gebied 4-9: een langere rit zonder dat hij zwaarder wordt
+const BREED = 30, ZIGZAG = 26, ACHTER_SCHANS = 29; // m: zo lang is een brede kloof; geen gewone sprong haalt de overkant
+const isKloof = (s) => s?.[0] === 'k';
+const COMBI = 0.8; // s: vanaf gebied 8 ligt een sprongkloof soms zo kort achter een dier of een slagboom met blok
+// De rij van een nieuwe baan deugt niet als hij met een kloof begint (eerste 3 s), als er twee kloven direct na elkaar komen,
+// of (vanaf gebied 8) als geen enkele sprongkloof direct op een dier of slagboom volgt.
+const kloofFout = (rij, g) => isKloof(rij[0]) || rij.some((s, i) => isKloof(s) && isKloof(rij[i + 1]))
+  || (g >= 8 && rij.some((s) => s === 'ks' || s === 'kd') && !rij.some((s, i) => (s === 'ks' || s === 'kd') && (rij[i - 1] === 'dier' || rij[i - 1] === 'combo')));
 
 export function mulberry32(zaad) {
   let a = zaad >>> 0;
@@ -61,7 +102,9 @@ export function tempo(level, z, route = 0) {
 
 // Veilige lijn (-1, 0, 1) voor een object, gezien vanaf de huidige lijn (voor de groene pijlen en de bot).
 // Lijnen tellen binnen de eigen route. Balk en brede schans zijn volle breedte: daar blijft de lijn gelijk.
+// Een kloof met een brug: de bruglijn; een kloof zonder brug: de lijn blijft gelijk (springen).
 export function veiligeLijn(o, huidig) {
+  if (o.brug !== undefined) return o.brug;
   if (o.s) return o.s;
   if (o.lijn !== undefined) return o.lijn; // losse munt en smalle schans: daar moet je heen
   if (o.soort !== 'blok' || !o.lijnen.includes(huidig)) return huidig;
@@ -85,15 +128,24 @@ function maakBaan(n, race) {
   const g = Math.floor((n - 1) / 10);
   const r = (n - 1) % 10;
   const b = basis(g);
-  const munten = 3 + g + 1 + (g >= 2) + (r >= 5); // M(n) ligt vast: opgeslagen records hangen eraan
+  // 2.2: baan 41-100. t loopt van 0 (baan 41) naar 1 (baan 100): de zwaarte stijgt geleidelijk, de vaart niet (spec 2.2 §2).
+  const nieuw = n > 40, t = (n - 41) / 59, plan = nieuw ? [...KLOVEN[n - 41]] : [];
+  const opRouteKloof = plan.find((s) => s === 'r' || s === 'R'), schansKloven = plan.filter((s) => s === 'x' || s === 'n').length;
+  const munten = nieuw ? 8 + Math.floor((g - 4) / 2) + (r >= 5) : 3 + g + 1 + (g >= 2) + (r >= 5); // M(n) ligt vast: opgeslagen records hangen eraan
   const balken0 = g < 2 ? 1 : 2, balken = maal(balken0);
-  const K = maal(n === 1 ? 0 : g === 0 ? 1 : g === 1 ? 2 : 2 + (r >= 5)); // splitsingen
+  const K = nieuw ? 3 + (g >= 8 && r % 5 === 4) : maal(n === 1 ? 0 : g === 0 ? 1 : g === 1 ? 2 : 2 + (r >= 5)); // splitsingen
   const dood = n >= 6 && (g >= 2 || n % 2 === 0); // één ervan loopt dood
-  const schansen0 = Math.max(1, 1 + (g >= 2) + (r >= 5) - dood), schansen = maal(schansen0); // gewone schansen; de doodlopende route heeft zijn eigen schans
-  const los = maal(munten - balken0 - schansen0 - dood); // losse munten
-  const stuur = maal(stuurAantal(n, g, r)) - (n < 4 ? 0 : balken); // vanaf baan 4 brengt elke slagboom zijn eigen blok mee
-  const dieren = Math.ceil(stuur / 2), wagens = n < 4 ? 0 : Math.floor((stuur - dieren) / 2);
-  const onderweg = maal(Math.min(2, Math.floor((n - 1) / 8))); // turbostroken vóór de eindsprint
+  const doden = nieuw && g >= 7 && r % 2 ? 2 : 1; // 2.2: vanaf gebied 7 om de baan twee doodlopende routes
+  let brugMunten = +plan.includes('b'); // 2.2: de eerste brug van de gewone baan krijgt een losse munt
+  // 2.2: zoveel schansen als de munten toelaten (elke salto is een munt): vliegen maakt de rit langer, niet zwaarder.
+  const schansen0 = nieuw ? munten - balken0 - doden - K - brugMunten
+    : Math.max(1, 1 + (g >= 2) + (r >= 5) - dood), schansen = maal(schansen0); // gewone schansen; de doodlopende route heeft zijn eigen schans
+  const los = nieuw ? munten - balken0 - schansen0 - doden : maal(munten - balken0 - schansen0 - dood); // losse munten
+  // vanaf baan 4 brengt elke slagboom zijn eigen blok mee
+  const stuur = nieuw ? STUUR[g - 4] + (r === 9) : maal(stuurAantal(n, g, r)) - (n < 4 ? 0 : balken);
+  // 2.2: meer dieren dan blokken. Een kind mist een blok veel vaker dan een dier, en de kloven maken het al zwaarder.
+  const dieren = Math.ceil(stuur * (nieuw ? 0.6 : 0.5)), wagens = n < 4 ? 0 : Math.floor((stuur - dieren) / 2);
+  const onderweg = nieuw ? TURBOS[g - 4] : maal(Math.min(2, Math.floor((n - 1) / 8))); // turbostroken vóór de eindsprint
   const na = g ? 2.7 : 3.2; // s gewone vaart tussen een turbostrook en het volgende object
 
   const rnd = mulberry32(zaad);
@@ -105,12 +157,13 @@ function maakBaan(n, race) {
   const over = (soort, aantal) => Array(Math.max(0, aantal - kop.filter((s) => s === soort).length)).fill(soort);
   const rest = [
     ...over(n < 4 ? 'balk' : 'combo', balken),
-    ...over('schans', schansen),
-    ...over('munt', los - K), // elke splitsing houdt één munt apart voor de gouden route
+    ...over('schans', schansen - schansKloven),
+    ...over('munt', los - K - brugMunten), // elke splitsing houdt één munt apart voor de gouden route
     ...over('blok', stuur - dieren - wagens),
     ...over('wagen', wagens),
     ...over('dier', dieren),
     ...Array(onderweg).fill('turbo'),
+    ...plan.filter((s) => s !== opRouteKloof).map((s) => `k${s}`), // de kloven van de gewone baan
   ];
   let rij;
   do {
@@ -119,11 +172,12 @@ function maakBaan(n, race) {
       [rest[i], rest[j]] = [rest[j], rest[i]];
     }
     rij = [...kop, ...rest];
-  } while (n > 1 && ((!race && drieOpRij(rij)) || turboFout(rij))); // een lange racerij heeft bijna altijd wel drie dezelfde achter elkaar
+  } while (n > 1 && ((!race && drieOpRij(rij)) || turboFout(rij) || (nieuw && kloofFout(rij, g)))); // een lange racerij heeft bijna altijd wel drie dezelfde achter elkaar
 
-  // Ritme: een eigen rij factoren per baan.
-  const D = 2.7 - 0.3 * g - 0.03 * r;
-  const kort = 1.45 - 0.1 * g, lang = 1.8 - 0.1 * g; // lang: ruimte voor twee lijnwissels van 0,5 s
+  // Ritme: een eigen rij factoren per baan. 2.2: de tussenruimtes krimpen met t, `lang` nooit onder 1,4 s.
+  const D = nieuw ? RITME.D[0] + (RITME.D[1] - RITME.D[0]) * t : 2.7 - 0.3 * g - 0.03 * r;
+  const kort = nieuw ? RITME.kort[0] + (RITME.kort[1] - RITME.kort[0]) * t : 1.45 - 0.1 * g;
+  const lang = nieuw ? RITME.lang[0] + (RITME.lang[1] - RITME.lang[0]) * t : 1.8 - 0.1 * g; // lang: ruimte voor twee lijnwissels van 0,5 s
   let f;
   do f = rij.map(() => kies([0.8, 1, 1.3]));
   while (n >= 4 && new Set(f.slice(1)).size < 2);
@@ -141,7 +195,7 @@ function maakBaan(n, race) {
   const dierVan = () => {
     const [dier, P] = eersteDier && n > 1 ? DIEREN[Math.min(3, g + (r > 2))] : n === 1 ? DIEREN[0] : kies(DIEREN.slice(0, g + 2));
     eersteDier = false;
-    return { dier, P: P * (1 - 0.04 * g) };
+    return { dier, P: P * (nieuw ? 0.88 * (1 - 0.15 * t) : 1 - 0.04 * g) }; // 2.2: hooguit 15% vlotter dan in gebied 3
   };
   // Een lijn = de gewone baan of één route. z = laatste object (of het begin), lijn = die van een foutloze speler;
   // blokken staan meestal daarop, zodat sturen echt nodig is. zeker = die lijn is afgedwongen (na een turbostrook niet).
@@ -157,6 +211,7 @@ function maakBaan(n, race) {
 
   // Zet het volgende ding op lijn L. Past het niet vóór `eind` (met `rust` seconden erachter), dan gebeurt er niets.
   function plaats(L, soort, fi, eind = Infinity, rust = 0) {
+    if (isKloof(soort)) return plaatsKloof(L, soort, fi, eind, rust);
     const { route } = L;
     const zBij = (breed) => {
       let gat = soort === 'turbo' ? (L.vorige === 'schans' ? 2.5 : 1.2) : Math.max(D * fi, L.vorige === 'schans' ? 2.8 : kort);
@@ -181,7 +236,7 @@ function maakBaan(n, race) {
       o.lijnen.sort((a, c) => a - c);
     } else if (soort === 'wagen') {
       o.s = kies([-1, 1]);
-      o.P = 4 - 0.4 * g - 0.05 * r;
+      o.P = nieuw ? 2.35 - 0.3 * t : 4 - 0.4 * g - 0.05 * r; // 2.2: nooit onder 2,0 s
     } else if (soort === 'dier') Object.assign(o, dierVan(), { s: kies([-1, 1]) });
     else if (soort === 'munt') o.lijn = kies([-1, 0, 1].filter((l) => l !== L.lijn)); // op een lijn waar je voor moet sturen
     else if (soort === 'schans' && !route) {
@@ -199,15 +254,71 @@ function maakBaan(n, race) {
     return true;
   }
 
+  // Kloven (2.2, spec §3): { soort: 'kloof', z, lang, brug?, route? }. L.z wordt het eind van de kloof: de ruimte tot het
+  // volgende ding telt vanaf daar, want op een brug kun je niet sturen. Op de gewone baan ligt een kloof nooit op een helling
+  // (behalve achter zijn eigen schans): een brede kloof moet te lang blijven voor een sprong, een sprongkloof niet te krap.
+  const sprongLang = 7 + 0.8 * (g - 4); // 7 m in gebied 4 tot 11 m in gebied 9
+  function plaatsKloof(L, soort, fi, eind, rust) {
+    const { route } = L, elders = L.zeker ? [-1, 0, 1].filter((l) => l !== L.lijn) : [-1, 0, 1]; // een lijn waar je voor moet sturen
+    const begin = (minstens, kortBij) => {
+      const gat = kortBij ? COMBI : Math.max(D * fi, L.vorige === 'schans' ? 2.8 : kort, minstens);
+      const z = Math.max(L.vorige === null ? L.z : rijd(L.z, gat, route), L.turbo === null ? 0 : rijd(L.turbo, na, route));
+      return route ? z : Math.max(z, einde0);
+    };
+    // Twee lijnen opzij, of onbekend waar de speler rijdt (na een turbostrook): tijd voor twee lijnwissels.
+    const ruim = (lijn) => (!L.zeker || Math.abs(lijn - L.lijn) === 2 ? lang : 0);
+    const kloof = (z, lengte, brug) => {
+      erbij(L, { id: 0, soort: 'kloof', z, lang: lengte, ...(brug !== undefined && { brug }) });
+      if (brug !== undefined) L.zeker = true;
+      L.z = z + lengte;
+    };
+    if (soort === 'ks' || soort === 'kd') {
+      // Sprongkloof; dubbel: landen en meteen weer springen (één sprong haalt ze niet allebei). Op een route hooguit 9 m:
+      // op een vlak stuk is de sprong korter. Tussen de twee van een dubbele ligt de rust die na elke kloof geldt (K2).
+      const lengte = route ? Math.min(sprongLang, 9) : sprongLang, tussen = (g >= 8 ? 0.72 : 0.92) * b;
+      // Combinatie (gebied 8 en 9, gewone baan): staat er een dier of blok vlak voor, dan komt de kloof er kort achter.
+      const z = begin(0, g >= 8 && !route && (L.vorige === 'dier' || L.vorige === 'blok')), tweede = z + lengte + tussen;
+      if (rijd(soort === 'kd' ? tweede + lengte : z + lengte, 0.7 + rust, route) > eind) return false;
+      kloof(z, lengte);
+      if (soort === 'kd') kloof(tweede, lengte);
+      return true;
+    }
+    if (soort === 'kb' || soort === 'kz') {
+      // Brede kloof met een brug op één lijn; zigzag: twee achter elkaar met de brug op een andere lijn.
+      const lengte = soort === 'kz' ? ZIGZAG : BREED, brug = kies(elders), z = begin(ruim(brug), false);
+      if (rijd(z + lengte, rust, route) > eind) return false;
+      kloof(z, lengte, brug);
+      if (soort === 'kb' && !route && brugMunten-- > 0) { // een munt midden op de brug
+        erbij(L, { id: 0, soort: 'munt', z: z + lengte / 2, lijn: brug });
+        L.z = z + lengte; L.vorige = 'kloof';
+      }
+      if (soort === 'kz') {
+        const tweede = kies([-1, 0, 1].filter((l) => l !== brug));
+        kloof(rijd(z + lengte, Math.abs(tweede - brug) === 2 ? lang : kort), lengte, tweede);
+      }
+      return true;
+    }
+    // kx, kn: een schans met de kloof er direct achter; de vlucht draagt je erover. Smal (kn): alleen vanaf die ene lijn.
+    const o = { id: 0, soort: 'schans', z: 0, ...(soort === 'kn' && { lijn: kies(elders) }) };
+    const zS = () => begin(Math.max(1.6, soort === 'kn' ? ruim(o.lijn) : 0), false);
+    level.hellingen.push({ z0: Math.max(L.z, L.turbo ?? 0, einde0, zS() - 1.5 * b), z1: Infinity, route: 0, f: 1.3 });
+    o.z = zS();
+    einde0 = level.hellingen.at(-1).z1 = rijd(o.z, I.schansDuur) + I.tempoRand;
+    erbij(L, o);
+    level.objecten.push({ id: 0, soort: 'kloof', z: o.z + 1, lang: ACHTER_SCHANS });
+    return true;
+  }
+
   // Splitsing k, met de gouden route gevuld vanaf token i van de hoofdlijn. Geeft het eerste token dat niet meer paste.
   function splits(k, i, H) {
-    const goud = rnd() < 0.5 ? -1 : 1, loopDood = k === doodBij, inloop = 2.0 * b; // van zA tot zB
+    const goud = rnd() < 0.5 ? -1 : 1, loopDood = k === doodBij || k === dood2, inloop = 2.0 * b; // van zA tot zB
     let zK = H.vorige === null ? H.z + KEUZE * inloop : rijd(H.z, H.vorige === 'schans' ? 2.8 : 1.8);
     if (H.turbo !== null) zK = Math.max(zK, rijd(H.turbo, na));
     zK = Math.max(zK, einde0 + KEUZE * inloop); // geen helling van de gewone baan in een splitsing
     const zA = zK - KEUZE * inloop, zB = zA + inloop;
     // Doodlopend: tot de schans op zD, dan 2 s voor de vlucht naar de andere route.
-    const zD = zB + b * (3.4 + 0.8 * rnd()), zC = loopDood ? zD + 2.0 * b : zB + b * (4.4 + 1.4 * rnd()), zE = zC + 1.8 * b;
+    // 2.2: de routes zijn 1 s langer (ruimte voor een kloof; een langere rit zonder dat het voller wordt).
+    const zD = zB + b * (3.4 + 0.8 * rnd()), zC = loopDood ? zD + 2.0 * b : zB + b * (4.4 + 1.4 * rnd() + nieuw), zE = zC + 1.8 * b;
     const sp = { id: k + 1, zA, zK, zB, zC, zE, dood: loopDood ? goud : 0, goud };
     if (loopDood) sp.zD = zD;
     level.splitsingen.push(sp);
@@ -232,13 +343,15 @@ function maakBaan(n, race) {
     const G = lijnVan(rijd(zK, 1.4 + 0.3 * rnd(), goud), goud);
     const [eind, rust] = loopDood ? [zD, 1.6] : [zC, 0.3];
     plaats(G, 'munt', 1, eind, rust);
-    while (i < rij.length && !(loopDood && (rij[i] === 'turbo' || rij[i] === 'schans')) && plaats(G, rij[i], f[i], eind, rust)) i++;
+    if (k === kloofSplits) plaatsKloof(G, opRouteKloof === 'r' ? 'ks' : 'kb', 1, eind, rust); // 2.2: kloof op de gouden route
+    // De kloven van de gewone baan blijven daar: op een route komt alleen de kloof die er bewust ligt.
+    while (i < rij.length && !(loopDood && (rij[i] === 'turbo' || rij[i] === 'schans')) && !isKloof(rij[i]) && plaats(G, rij[i], f[i], eind, rust)) i++;
     if (loopDood) erbij(G, { id: 0, soort: 'schans', z: zD, lijn: kies([-1, 0, 1].filter((l) => l !== G.lijn)), over: true });
 
     // Andere route: alleen hindernissen. Bij een doodlopende splitsing blijft de landingsplek vrij.
     const A = lijnVan(rijd(zK, 1.4 + 0.4 * rnd(), -goud), -goud);
-    const soorten = n < 4 ? ['dier', 'blok'] : ['dier', 'blok', 'wagen'];
-    for (let m = 0, vorig = ''; m < 2 + (g >= 2); m++) {
+    const soorten = nieuw ? ['dier', 'wagen'] : n < 4 ? ['dier', 'blok'] : ['dier', 'blok', 'wagen'];
+    for (let m = 0, vorig = ''; m < (nieuw ? ANDERS[g - 4] : 2 + (g >= 2)); m++) {
       const soort = kies(soorten.filter((s) => s !== vorig));
       if (!plaats(A, soort, kies([0.8, 1, 1.3]), loopDood ? zD + b : zC, loopDood ? 0 : 0.3)) break;
       vorig = soort;
@@ -249,13 +362,21 @@ function maakBaan(n, race) {
   }
 
   const doodBij = dood ? Math.floor(rnd() * K) : -1;
+  // 2.2: een tweede doodlopende splitsing, en de splitsing die een kloof op zijn gouden route krijgt (nooit een doodlopende).
+  let dood2 = -1, kloofSplits = -1;
+  if (nieuw) {
+    if (doden === 2) dood2 = (doodBij + 1 + Math.floor(rnd() * (K - 1))) % K;
+    if (opRouteKloof) kloofSplits = kies([...Array(K).keys()].filter((k) => k !== doodBij && k !== dood2));
+  }
   const H = lijnVan(rijd(0, 3.6)); // de lancering haalt hier 0,9 s van af
   let i = 0, vlak = false;
   for (let k = 0; k <= K; k++) {
     const tot = k < K ? Math.max(n === 3 ? 2 : 1, i, Math.round(((k + 1) * rij.length) / (K + 1))) : rij.length;
     for (; i < tot; i++) {
       // Eén vlak stuk van 3 s op de gewone baan: na de eerste splitsing (baan 1: bij het dier), niet vlak voor een schans.
-      if (!vlak && k === Math.min(1, K) && (K || i) && !['schans', 'turbo'].includes(rij[i]) && rij[i + 1] !== 'schans') {
+      // 2.2: ook niet bij een kloof (die ligt nooit op een helling) of vlak voor een schanskloof.
+      if (!vlak && k === Math.min(1, K) && (K || i) && !['schans', 'turbo'].includes(rij[i]) && rij[i + 1] !== 'schans'
+        && !isKloof(rij[i]) && rij[i + 1] !== 'kx' && rij[i + 1] !== 'kn') {
         const z0 = Math.max(H.z, H.turbo ?? 0, einde0);
         level.hellingen.push({ z0, z1: (einde0 = z0 + 0.8 * b * 3), route: 0, f: 0.8 });
         vlak = true;
@@ -275,13 +396,13 @@ function maakBaan(n, race) {
   for (const lijst of [level.objecten, level.turbos, level.hellingen]) lijst.sort((a, c) => (a.z ?? a.z0) - (c.z ?? c.z0));
   level.objecten.forEach((o, nr) => { o.id = nr + 1; });
   level.turbos.forEach((t, nr) => { t.id = nr + 1; });
-  if (race) Object.assign(level, { n: 41 + g, race: true }); // eigen nummer: geen hints, geen feest, geen record
+  if (race) Object.assign(level, { n: 101 + g, race: true }); // eigen nummer boven de gewone banen: geen hints, geen feest, geen record
   return level;
 }
 
-export const LEVELS = Array.from({ length: 40 }, (_, i) => maakBaan(i + 1));
+export const LEVELS = Array.from({ length: 100 }, (_, i) => maakBaan(i + 1));
 export const levelVoor = (n) => LEVELS[n - 1];
 
-// De racebaan van gebied g (0..3); pas gebouwd als iemand gaat racen, daarna steeds hetzelfde object.
+// De racebaan van gebied g (0..3; daarboven is er geen); pas gebouwd als iemand gaat racen, daarna steeds hetzelfde object.
 const RACEBANEN = [];
-export const raceLevel = (g) => (RACEBANEN[g] ??= maakBaan(g * 10 + 6, RACE[g]));
+export const raceLevel = (g) => RACE[g] && (RACEBANEN[g] ??= maakBaan(g * 10 + 6, RACE[g]));

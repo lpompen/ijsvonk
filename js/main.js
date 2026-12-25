@@ -1,6 +1,6 @@
 // Hoofdlus en koppeling: vaste simulatiestap, invoer, beeld, schermen, opslag en geluid.
 import { I, TIK } from './config.js';
-import { LEVELS, levelVoor, veiligeLijn, raceLevel } from './levels.js';
+import { GEBIEDEN, LEVELS, levelVoor, veiligeLijn, raceLevel } from './levels.js';
 import { maakRace, standVan } from './samen.js';
 import { maakNet } from './net.js';
 import { nieuweRit, stapTik, botInvoer, balDoel, opRoute } from './sim.js';
@@ -91,7 +91,8 @@ const net = maakNet({
   start: startRace,
   pakket(d) { if (samen) samen.race.ontvang(d, samen.gehoord = performance.now()); },
   bericht(plek, d) {
-    if (d.t === 'stand') samen?.race.zet(plek, d.s, performance.now());
+    // Meteen doorsturen en niet wachten op de eigen klok: anders krijgen de andere gasten deze stand om en om te laat (schokkende slee).
+    if (d.t === 'stand') { if (samen) { samen.race.zet(plek, d.s, performance.now()); net.zend(samen.race.pakket()); } }
     else if (d.t === 'klaar') samen?.race.klaar(plek, d.stappen);
   },
   weg(plek) { samen?.race.weg(plek); },
@@ -119,7 +120,7 @@ const acties = {
   raceGebied(g) { net.zetGebied(g); },
   raceStart() { if (lobby?.gastheer && fase === 'samen') startRace(net.start()); },   // lobby: de wachtkamer staat echt open
   nogEens() { if (samen?.race.allenKlaar()) net.naarLobby(); },
-  gebied(stap) { gebied = Math.max(0, Math.min(3, gebied + stap)); toonKaart(); },
+  gebied(stap) { gebied = Math.max(0, Math.min(GEBIEDEN.length - 1, gebied + stap)); toonKaart(); },
   kies(n) { if (n <= hoogsteOpen(data)) begin(n); },
   speel() { begin(hoogsteOpen(data)); },
   volgende() { if (!samen) begin(Math.min(LEVELS.length, state.level.n + 1)); },
@@ -182,6 +183,10 @@ function toonHint(s) {
   else if (n === 1 && s.balKlaar >= 1 && balDoel(s)) ui.hint('Gooi een sneeuwbal!', 'gooi');
   else if (n === 2 && o?.soort === 'splits' && tijd <= 2.6 && !s.lijnDoel) ui.hint('Kies links of rechts!', 'links rechts');
   else if (n === 6 && o?.over && tijd <= 2.6) ui.hint('Pak de schans!', kant > 0 ? 'rechts' : kant < 0 ? 'links' : '');
+  // 2.2: de eerste sprongkloof (baan 41) en de eerste brug (baan 44); de pijl wijst naar de kant van de brug
+  // de springknop licht pas op vanaf de afzet (de streep op de sneeuw): wie eerder springt, landt in de kloof
+  else if (n === 41 && o?.soort === 'kloof' && !s.lucht && tijd <= 2.4) ui.hint('Spring over de kloof!', o.z - s.z <= 0.6 * (s.v - o.lang) ? 'spring' : '');
+  else if (n === 44 && o?.soort === 'kloof' && tijd <= 3 && tijd >= 0) ui.hint('Neem de brug!', kant > 0 ? 'rechts' : kant < 0 ? 'links' : '');
   else if (n <= 2 && kant && tijd <= 2) ui.hint('Stuur!', kant > 0 ? 'rechts' : 'links');
   else if (n <= 3 && saltoKan(s)) ui.hint('Tik voor een salto!', 'spring');
   else ui.hint('');
@@ -235,7 +240,7 @@ function beeld(nu) {
   requestAnimationFrame(beeld);
   const dt = rustigeTijd(Math.max(0, (nu - laatst) / 1000));
   laatst = nu;
-  if (staand) return;
+  if (staand && !samen) return;   // een race wacht op niemand: rechtop rijdt de slee zonder sturen door, anders wacht de uitslag eeuwig
   if (samen && fase === 'rit' && state.status === 'start') {   // 3-2-1 en dan voor iedereen dezelfde lancering
     samen.aftel -= Math.min(dt, 0.1);
     ui.aftel(Math.ceil(samen.aftel));
@@ -247,7 +252,7 @@ function beeld(nu) {
     if (acc >= TIK) acc = 0;         // achterstand vervalt
     audio.glij(state.status === 'rijdt' && !state.lucht ? state.v / 28 : 0);
   }
-  teken(fase === 'pauze' || (handmatig && fase === 'rit') ? 0 : Math.min(dt, 0.1));
+  if (!staand) teken(fase === 'pauze' || (handmatig && fase === 'rit') ? 0 : Math.min(dt, 0.1));
 }
 
 // ── Achtergrond, liggende stand, toetsen ──

@@ -1,12 +1,12 @@
 // Weergave van IJsvonk met three.js (lokale kopie). Leest alleen de spelstand; bevat geen spelregels.
 import * as THREE from './vendor/three.module.js';
 import { I } from './config.js';
-import { levelVoor, wagenX } from './levels.js';   // uitwijk van de routes komt uit de tabel van het pad (w.pad.uitwijk)
+import { landVan, levelVoor, wagenX } from './levels.js';   // uitwijk van de routes komt uit de tabel van het pad (w.pad.uitwijk)
 import { nieuweCamera, stapCamera } from './camera.js';
 import { middellijn } from './baan.js';
 import { DIEREN } from './dieren.js';
 import { SLEEEN } from './winkel.js';
-import { Bouwer, MUNT_H, SFEER, U, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, neusZ, rooster, ruis, staaf } from './decor.js';
+import { Bouwer, MUNT_H, SFEER, U, afzet, blok, glad, maakBaken, maakBergen, maakLucht, maakWereld, materialen, neusZ, rooster, ruis, staaf } from './decor.js';
 import { maakRijder, maakSlee, maakTegenstander } from './slee.js';
 import { KLEUREN } from './samen.js';
 
@@ -88,10 +88,11 @@ export function maakView(canvas) {
   const vlokGeo = new THREE.BufferGeometry();
   { const p = new Float32Array(520 * 3); for (let i = 0; i < p.length; i++) p[i] = ruis(i * 7.13 + 0.5, i * 3.7); let z = 9301; for (let i = 0; i < p.length; i++) { z = (z * 16807) % 2147483647; p[i] = z / 2147483647; } vlokGeo.setAttribute('position', new THREE.BufferAttribute(p, 3)); }
   const vlokken = new THREE.Points(vlokGeo, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uSchaal, uT: { value: 0 }, uK: { value: new THREE.Color('#ffffff') }, uCam: { value: new THREE.Vector3() } },
-    vertexShader: `uniform float uSchaal, uT; uniform vec3 uCam; varying float vA;
-void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(uT * 1.3 + sin(uT * .9 + position.z * 40.) * .5, -uT * (1.1 + position.x), uT * .4); vec3 o = uCam + vec3(0., 2., -22.);
-  p = mod(p - o, maat) - maat * .5 + o; vec4 q = viewMatrix * vec4(p, 1.); float d = -q.z; vA = smoothstep(2.5, 6., d) * (1. - smoothstep(28., 44., d)); gl_Position = projectionMatrix * q; gl_PointSize = max(1.5, (.035 + .045 * position.y) * uSchaal / max(1., d)); }`,
+    // uV = (grootte, zijwind, valsnelheid) per gebied: storm = groot en schuin, vonken = omhoog (SFEER.vlokMaat / vlokWind / vlokVal)
+    transparent: true, depthWrite: false, uniforms: { uSchaal, uT: { value: 0 }, uK: { value: new THREE.Color('#ffffff') }, uCam: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector3(1, 1, 1) } },
+    vertexShader: `uniform float uSchaal, uT; uniform vec3 uCam, uV; varying float vA;
+void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(uT * 1.3 * uV.y + sin(uT * .9 + position.z * 40.) * .5, -uT * (1.1 + position.x) * uV.z, uT * .4); vec3 o = uCam + vec3(0., 2., -22.);
+  p = mod(p - o, maat) - maat * .5 + o; vec4 q = viewMatrix * vec4(p, 1.); float d = -q.z; vA = smoothstep(2.5, 6., d) * (1. - smoothstep(28., 44., d)); gl_Position = projectionMatrix * q; gl_PointSize = max(1.5, (.035 + .045 * position.y) * uV.x * uSchaal / max(1., d)); }`,
     fragmentShader: 'varying float vA; uniform vec3 uK; void main() { float d = length(gl_PointCoord * 2. - 1.); gl_FragColor = vec4(uK, vA * .75 * (1. - smoothstep(.3, 1., d))); }',
   }));
   vlokken.frustumCulled = false; vlokken.renderOrder = 6; scene.add(vlokken);
@@ -139,11 +140,11 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
 
   // --- toestand
   let w = null, level = null, sfeer = null, gebiedNu = -1, rustig = false, tijd = 0, kaartT = 0, cam = nieuweCamera(), oudeStatus = '', oudeX = 0, oudeH = 0;
-  let hang = 0, gier = 0, stamp = 0, veer = 0, veerV = 0, hurk = 0, armen = 0, sta = 0, saltoHoek = 0, wiebel = 0, terug = 0, startOff = 0, koordT = 9, valT = -1, valZ = 0, valX = 0, vaart = 0, rookT = 0, confT = 0, feest = false, onrust = 0;
+  let hang = 0, gier = 0, stamp = 0, veer = 0, veerV = 0, hurk = 0, armen = 0, sta = 0, saltoHoek = 0, wiebel = 0, terug = 0, startOff = 0, koordT = 9, valT = -1, valZ = 0, valX = 0, vaart = 0, rookT = 0, confT = 0, feest = false, onrust = 0, inKloof = false;
   let routeNu = 0, bordRoute = 0, verjaagd = null, werp = 0, balO = null;   // route en weggejaagde dieren uit de spelstand; route waarvoor de portalen nu staan; werpbeweging; doel van de sneeuwbal
   const gevlucht = new Map(), geplukt = new Set(), NUL = new THREE.Matrix4().makeScale(0, 0, 0);   // dier-id -> {t, x, kant}; geplukte munten
   const mijn = o => !o.route || o.route === routeNu;         // staat op de eigen route (of op de gewone baan)
-  const open = (o, l) => +(o.s ? o.s === l : o.lijn !== undefined ? o.lijn === l : !o.lijnen.includes(l));   // is lijn l vrij bij dit object
+  const open = (o, l) => +(o.s ? o.s === l : o.soort === 'kloof' ? o.brug === l : o.lijn !== undefined ? o.lijn === l : !o.lijnen.includes(l));   // is lijn l vrij bij dit object (kloof: de bruglijn)
   const geraakt = new Map(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), m3 = new THREE.Matrix4(), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), q1 = new THREE.Quaternion(), OP = new THREE.Vector3(0, 1, 0), kl = new THREE.Color();
   const zonR = new THREE.Vector3(), zonX = new THREE.Vector3(), zonY = new THREE.Vector3();
   let kwal = 0, somT = 0, somN = 0, beeldtijd = 0, vorigeKlok = 0, breed = 0, hoog = 0, wachtMeet = 0;
@@ -157,7 +158,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
   function zetSfeer(g) {
     if (g === gebiedNu) return;
     gebiedNu = g; sfeer = SFEER[g];
-    lucht.zet(sfeer, g === 3 ? 1 : 0);
+    lucht.zet(sfeer);
     if (!omgeving[g]) {                // omgevingslicht en spiegeling uit de eigen lucht
       const s = new THREE.Scene(); achter.remove(lucht.bol); s.add(lucht.bol); lucht.u.uLin.value = 1;
       omgeving[g] = pmrem.fromScene(s, 0.015, 0.1, 1000).texture; lucht.u.uLin.value = 0; achter.add(lucht.bol);
@@ -170,13 +171,17 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     zon.color.set(sfeer.zonK); zon.intensity = sfeer.zonS; renderer.toneMappingExposure = sfeer.belicht;
     zonR.set(...sfeer.zon).normalize(); zonX.crossVectors(OP, zonR).normalize(); zonY.crossVectors(zonR, zonX);
     U.uRots1.value.set(sfeer.rots1); U.uRots2.value.set(sfeer.rots2); U.uIjsig.value = sfeer.ijsig; U.uSneeuw.value.set(sfeer.sneeuw); U.uZonKleur.value.set(sfeer.zonK);
-    U.uMistKleur.value.setHex(parseInt(sfeer.kim.slice(1), 16), THREE.LinearSRGBColorSpace); U.uMist.value = [0.42, 0.4, 0.5, 0.35][g]; U.uGloed.value = [0.7, 1, 0.7, 1.5][g];
-    gloedMat.uniforms.uG.value = [0.45, 1, 0.5, 1][g]; vlokken.material.uniforms.uK.value.set(['#ffffff', '#ffe9dc', '#fff6e2', '#cfe4ff'][g]);
-    sporen.material.uniforms.uD.value.setHex([0x6f9cc4, 0x5c6594, 0x8fa0ae, 0x3d6c97][g], THREE.LinearSRGBColorSpace); sporen.material.uniforms.uL.value.setHex([0xffffff, 0xe0d2dc, 0xfff6e4, 0x86a9c8][g], THREE.LinearSRGBColorSpace);
-    sBuf.setHex([0xffffff, 0xeedfe8, 0xfff8ea, 0xa9cbe8][g], THREE.LinearSRGBColorSpace);
+    const ruw = k => parseInt(k.slice(1), 16), land = landVan(g);
+    U.uMistKleur.value.setHex(ruw(sfeer.kim), THREE.LinearSRGBColorSpace); U.uMist.value = sfeer.ver; U.uGloed.value = sfeer.gloei;
+    U.uNevel.value.set(sfeer.bergSchaduw).lerp(kl.set('#e4f4ff'), 0.4);   // nevel in een kloof: de schaduwkleur van het gebied, bleker
+    gloedMat.uniforms.uG.value = sfeer.lamp; vlokken.material.uniforms.uK.value.set(sfeer.vlok); vlokken.material.uniforms.uV.value.set(sfeer.vlokMaat ?? 1, sfeer.vlokWind ?? 1, sfeer.vlokVal ?? 1);
+    sporen.material.uniforms.uD.value.setHex(ruw(sfeer.spoor[0]), THREE.LinearSRGBColorSpace); sporen.material.uniforms.uL.value.setHex(ruw(sfeer.spoor[1]), THREE.LinearSRGBColorSpace);
+    sBuf.setHex(ruw(sfeer.stuif), THREE.LinearSRGBColorSpace);
+    // bergen per gebied (eigen kleuren), het baken per landschap (vorm; de kleur komt uit het licht)
     bergen.forEach(b => { if (b) b.visible = false; }); bakens.forEach(b => { if (b) b.visible = false; });
-    if (!bergen[g]) { achter.add(bergen[g] = maakBergen(g)); achter.add(bakens[g] = maakBaken(g)); }
-    bergen[g].visible = bakens[g].visible = true;
+    if (!bergen[g]) achter.add(bergen[g] = maakBergen(g));
+    if (!bakens[land]) achter.add(bakens[land] = maakBaken(land));
+    bergen[g].visible = bakens[land].visible = true;
   }
   function ruimOp() {
     if (!w) return;
@@ -187,7 +192,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     gloed.geometry.dispose(); w = null;
   }
   function herstel() {                 // zelfde baan opnieuw: alleen de losse toestand terugzetten
-    cam = nieuweCamera(); oudeX = oudeH = hang = gier = stamp = veer = veerV = hurk = armen = sta = saltoHoek = wiebel = terug = startOff = vaart = onrust = confT = 0; koordT = 9; valT = -1; feest = false;
+    cam = nieuweCamera(); oudeX = oudeH = hang = gier = stamp = veer = veerV = hurk = armen = sta = saltoHoek = wiebel = terug = startOff = vaart = onrust = confT = 0; koordT = 9; valT = -1; feest = inKloof = false;
     spoorT.fill(-99); spoorA.fill(0); spoorGeo.attributes.aA.needsUpdate = true; spoorZ = -99; dL.fill(0); geraakt.clear(); gevlucht.clear(); geplukt.clear(); verjaagd = null; werp = 0; camZ = Infinity; balO = null; bal.visible = false; schudHindernissen(0);
   }
   // Een racebaan is vijf keer zo lang als een gewone. Decor dat per baan één geheel is, zou steeds helemaal getekend worden
@@ -311,7 +316,8 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
       wiebel = 1; const o = level.objecten.find(q => q.id === e.id);
       barst(z, x, 0.6, o?.soort === 'blok' ? 46 : o?.dier ? 6 : 26, 4.2, IJS, SPLINTER, 0.24, 0.75); spuit(z, x, 0, 14, 2.6, v * 0.5);
     } else if (type === 'winst') { feest = true; confT = 0; }
-    else if (type === 'verlies') {
+    else if (type === 'val') { inKloof = true; barst(z, x, 0.3, 18, 3.2, IJS, SPLINTER, 0.2, 0.7); }   // in een kloof: kantelen en wegzakken (tekenSlee), geen sneeuwhoop
+    else if (type === 'verlies' && !inKloof) {
       valT = 0; valZ = z + v * 0.46; valX = x; spuit(z, x, 0, 26, 3.4, v * 0.6);
       // naast de schans van een doodlopende route: de sneeuwhoop ligt vóór de wand, en de camera blijft erachter staan
       for (const sp of level.splitsingen ?? []) if (sp.dood && sp.dood === routeNu && z > sp.zK && z < sp.zD + 6) { valZ = min(valZ, sp.zD + 4.4); camZ = valZ + 1.5; }
@@ -376,12 +382,14 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     if (bordRoute === routeNu) return; bordRoute = routeNu;
     for (const s of w.wijzers) { if (!s.rust) s.rust = s.bron.slice(); for (let i = 0; i < s.n; i++) { const r = s.items[i].route; s.zet(i, r && routeNu && r !== routeNu ? NUL : m1.fromArray(s.rust, i * 16)); } }
   }
-  const bovenKloof = z => { for (const k of w.kloven) if (z > k[0] && z < k[1]) return true; return false; };
+  // Boven een gat in de piste (niet op de brug): daar ligt geen schaduw en geen spoor.
+  const bovenKloof = (z, x) => { for (const k of w.kloven) if (z > k.z0 && z < k.z1 && (!k.route || k.route === routeNu) && !(k.brug !== undefined && abs(x - k.route * w.pad.uitwijk(z) - k.brug * I.lijn) < I.smal + 0.1)) return true; return false; };
 
   function tekenWegwijzers(z, v) {
     const s = U.uStrook.value.set(-99, -99, -99, -99), p = U.uPijl.value.set(-99, -99, -99, -99); let a = 0, b = 0;
     U.uRoute.value = routeNu;
-    for (const o of w.balken) if (o.z > z - 3 && a < 2 && mijn(o)) { if (a++) { s.z = o.z - 0.8 * v; s.w = o.z - 0.2 * v; } else { s.x = o.z - 0.8 * v; s.y = o.z - 0.2 * v; } }
+    // streep op de sneeuw waar je moet springen: voor een boom over de piste, en voor een sprongkloof vanaf de afzet tot de rand
+    for (const o of w.spring) if (o.z > z - 3 && a < 2 && mijn(o)) { const k = o.soort === 'kloof', van = k ? o.z - afzet(level, o) : o.z - 0.8 * v, tot = k ? o.z - 0.4 : o.z - 0.2 * v; if (a++) { s.z = van; s.w = tot; } else { s.x = van; s.y = tot; } }
     for (const o of w.stuur) if (o.z > z - 3 && b < 2 && mijn(o) && !verjaagd?.has(o.id)) {
       let van = o.z - 1.7 * v; for (const q of level.objecten) if (q.z < o.z && mijn(q)) van = max(van, q.z + (q.soort === 'schans' ? 1.75 * v : 2));   // vanaf het vorige object op de eigen route
       const L = b ? U.uLijnB.value : U.uLijnA.value, tot = o.z - (o.soort === 'schans' ? I.schansAanloop + 0.5 : 2);   // smalle schans: pijlen tot de aanloop
@@ -399,7 +407,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     const inRit = s.status !== 'start', demp = (tau) => 1 - exp(-dt / tau);
     terug += ((inRit ? 0 : trek) - terug) * demp(0.05); startOff *= exp(-dt / 0.12);
     const zz = s.z - (inRit ? startOff : terug * TREK), vx = dt > 0 ? (s.x - oudeX) / dt : 0, vh = dt > 0 ? (s.h - oudeH) / dt : 0;
-    const lucht1 = !!s.lucht, val = valT >= 0;
+    const lucht1 = !!s.lucht, zak = s.val ? Math.sqrt(klem(-s.h / I.valDiepte)) : 0, val = valT >= 0 || !!s.val;   // zak 0..1: zover is de slee in een kloof weggezakt
     vaart += ((inRit && !s.einde ? 1 : inRit ? 0.3 : 0) - vaart) * demp(0.3);
     if (dt > 0) {
       const bocht = lucht1 ? 0 : klem(middellijn(level, max(0, s.z), LIJN).kromming * s.v * s.v * 0.025, -0.2, 0.2);   // in de bocht hangen
@@ -420,7 +428,9 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     werp = max(0, werp - dt / 0.45);
     const h = POSE; h.werp = werp; h.hang = hang * 0.75 + wb * 0.6; h.hurk = klem(hurk); h.armen = armen; h.terug = terug; h.sta = sta; h.tijd = tijd; h.onrust = onrust; h.kijk = gier * -1.1; h.vaart = vaart;
     hoop.visible = false;
-    if (val) {                         // tuimelen en in de sneeuwhoop belanden
+    if (s.val) {                       // in een kloof: de neus duikt, de slee rolt opzij en zakt weg (s.h is hier negatief); armen in de lucht
+      kantel.rotation.set(-1.05 * zak, -gier + 0.5 * zak, -hang * 0.85 + wb + 0.6 * zak * (s.val.id % 2 ? 1 : -1), 'YXZ'); h.armen = max(armen, zak); h.hurk = 0; h.vaart = 0;
+    } else if (val) {                  // tuimelen en in de sneeuwhoop belanden
       valT += dt; const u = klem(valT / 0.75), z0 = mix(min(s.z, valZ), valZ, glad(0.4, 1, u)), boog = sin(u * PI) * 0.9;
       pad.matrix(z0, valX, w.H(z0, valX), m1); m1.decompose(figuur.position, figuur.quaternion, figuur.scale); kantel.rotation.set(0, 0, 0); kantel.position.set(0, 0, 0);   // w.H: naast de piste ligt de sneeuw hoger
       const e = 1 - (1 - u) * (1 - u);
@@ -433,7 +443,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
 
     // schaduw blijft op de piste; boven de kloof alleen de landingsring
     const over = s.lucht?.over || 0;   // vlucht naar de andere route: onder de slee ligt bos, de ring ligt op de landingsplek
-    const boven = bovenKloof(zz) || !!over; schim.visible = !boven && !val; ring.visible = false;
+    const boven = bovenKloof(zz, s.x) || !!over; schim.visible = !boven && !val; ring.visible = false;
     if (schim.visible) { pad.matrix(zz, s.x, 0.02 + (lucht1 ? 0 : s.h), m2); m2.decompose(schim.position, schim.quaternion, schim.scale); const f = klem(s.h / 4), r = lucht1 ? 1 + f * 0.7 : 1; if (!lucht1 && s.h > 0.01) schim.rotateX(Math.atan2(I.schansLip, I.schansAanloop)); schim.scale.set(1.25 * r, 1, 2.5 * r); schim.material.uniforms.uS.value = lucht1 ? mix(0.5, 0.26, f) : 0.5; schim.material.uniforms.uZ.value = lucht1 ? 0.4 + 0.6 * f : 0; }
     if (s.lucht?.soort === 'schans') {
       const u = s.lucht.u, zl = s.z + (1 - u) * I.schansDuur * s.v, xl = over ? s.x - over * ((1 - 2 * u * u * (3 - 2 * u)) * pad.uitwijk(s.z) + pad.uitwijk(zl)) : s.x;
@@ -535,7 +545,7 @@ void main() { vec3 maat = vec3(44., 20., 52.); vec3 p = position * maat + vec3(u
     if (w.delen) for (const c of w.delen) c.visible = c.userData.z[0] < z + 205 && c.userData.z[1] > z - 14;
     if (w.blokken80) for (const c of w.blokken80) c.visible = camera.position.distanceTo(c.userData.bol.center) < 230 + c.userData.bol.radius;
     achter.position.copy(camera.position);
-    bakens[level.g].position.set(0, 4 - 6 * klem(z / level.lengte), -mix(265, 190, klem(z / level.lengte)));
+    bakens[landVan(level.g)].position.set(0, 4 - 6 * klem(z / level.lengte), -mix(265, 190, klem(z / level.lengte)));
     // schaduwkaart volgt in hele texels, zodat schaduwranden niet trillen
     if (zon.castShadow) {
       w.pad.punt(modus === 'winkel' ? z : z + 11, zijX, 0, v2); const px = 34 / 1024, a = v2.dot(zonX), b = v2.dot(zonY); v2.addScaledVector(zonX, Math.round(a / px) * px - a).addScaledVector(zonY, Math.round(b / px) * px - b);

@@ -9,7 +9,8 @@ import { maakKamer } from './samen.js';
 
 const PREFIX = 'ijsvonk-w1-';
 const PEERJS = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js';
-const IP_URL = 'https://api.ipify.org?format=json'; // alleen IPv4: IPv6-adressen verschillen per toestel
+const PEERJS_SHA = 'sha512-o/HHmG8jeysxAxgj7HH5ZZnXOwWYS7D9oGVJH+TdRIpEYj01/m9Dm26vmcOtfhou2QbzPXFdnewbEp6v9I0U0g==';
+const IP_URL ='https://api.ipify.org?format=json'; // alleen IPv4: IPv6-adressen verschillen per toestel
 
 // FNV-1a: korte, vaste ruimte-id uit het internetadres.
 export function ruimteVan(ip) {
@@ -22,7 +23,7 @@ let peerjs = null;
 function laadPeer() {
   peerjs ??= new Promise((ok, mis) => {
     const s = document.createElement('script');
-    s.src = PEERJS; s.crossOrigin = 'anonymous';
+    s.src = PEERJS; s.crossOrigin = 'anonymous'; s.integrity = PEERJS_SHA; // een ander bestand weigert de browser
     s.onload = ok; s.onerror = () => { peerjs = null; s.remove(); mis(new Error('laden mislukt')); };
     document.head.append(s);
   });
@@ -42,7 +43,7 @@ async function haalRuimte() {
 // ruimte (alleen ?dev): vaste ruimte-id, dan wordt het internetadres niet opgevraagd.
 export function maakNet(cb, ruimteVast = '') {
   let sessie = 0;                 // elke stop() maakt oude callbacks onschadelijk
-  let peers = [], gastheer = false, hc = null, ik = 0, lobbySpelers = [], gebied = 0, timer = 0, gezien = false, zoeker = null;
+  let peers = [], gastheer = false, hc = null, ik = 0, lobbySpelers = [], gebied = 0, timer = 0, gezien = false, gemeld = false, zoeker = null;
   const kamer = maakKamer(), gasten = new Map(); // peer-id -> verbinding
 
   const info = () => ({ gastheer, ik, spelers: gastheer ? kamer.spelers() : lobbySpelers, gebied });
@@ -51,7 +52,7 @@ export function maakNet(cb, ruimteVast = '') {
   function stop() {
     sessie += 1; clearTimeout(timer);
     for (const p of peers) { try { p.destroy(); } catch { /* al weg */ } }
-    peers = []; gasten.clear(); kamer.leeg(); hc = null; gastheer = false; ik = 0; lobbySpelers = []; gezien = false; zoeker = null;
+    peers = []; gasten.clear(); kamer.leeg(); hc = null; gastheer = false; ik = 0; lobbySpelers = []; gezien = gemeld = false; zoeker = null;
   }
 
   // ---- gastheer ----
@@ -81,15 +82,18 @@ export function maakNet(cb, ruimteVast = '') {
     if (s !== sessie) return;
     gastheer = true;
     const p = new window.Peer(PREFIX + ruimte); peers.push(p);
-    p.on('open', () => { if (sessie === s) cb.lobby(info(), true); });
+    // De makelaar is alleen nodig om gevonden te worden. Valt hij na de eerste keer weg of komt hij terug ('open' komt dan
+    // opnieuw), dan loopt de race door: de verbindingen met de gasten gaan rechtstreeks.
+    let geopend = false;
+    p.on('open', () => { if (sessie === s && !geopend) { geopend = true; cb.lobby(info(), true); } });
     p.on('connection', (c) => {
       c.on('data', (d) => { if (sessie === s) vanGast(c, d); });
       c.on('close', () => { if (sessie === s) gastWeg(c); });
       c.on('error', () => { if (sessie === s) gastWeg(c); });
     });
-    p.on('disconnected', () => { if (sessie === s) { try { p.reconnect(); } catch { /* later opnieuw */ } } });
+    p.on('disconnected', () => { setTimeout(() => { if (sessie === s) { try { p.reconnect(); } catch { /* later opnieuw */ } } }, 3000); });
     p.on('error', (e) => {
-      if (sessie !== s || e.type === 'peer-unavailable') return;
+      if (sessie !== s || geopend || e.type === 'peer-unavailable') return;
       if (e.type === 'unavailable-id') { stop(); cb.bezet(); return; } // iemand anders was net eerder: opnieuw zoeken
       if (!p.open) { stop(); cb.fout('Race maken mislukt. Is er internet?'); }
     });
@@ -102,15 +106,16 @@ export function maakNet(cb, ruimteVast = '') {
     const was = gezien; stop();
     if (was) cb.kwijt(); else cb.fout('Geen race gevonden.');
   }
+  // Wie de ruimte claimde kan een vreemde zijn: niets aannemen vóór 'Ja, meedoen', alleen plek 0..3, en de eigen plek
+  // moet in de lijst staan (anders loopt het beeld vast).
   function vanGastheer(d) {
-    if (!d || typeof d !== 'object') return;
-    if (d.t === 'lobby') {
+    if (!gemeld || !d || typeof d !== 'object') return;
+    if (d.t === 'lobby' || d.t === 'start') {
+      const spelers = Array.isArray(d.spelers) ? [0, 1, 2, 3].filter((i) => d.spelers.includes(i)) : [];
+      if (!spelers.includes(d.jij) || (d.t === 'start' && !gezien)) return;
       clearTimeout(timer); gezien = true;
-      ik = d.jij | 0; lobbySpelers = Array.isArray(d.spelers) ? d.spelers.filter(Number.isInteger).slice(0, 4) : []; gebied = Math.max(0, Math.min(3, d.gebied | 0));
-      cb.lobby(info(), !!d.toon);
-    } else if (d.t === 'start' && gezien) {
-      ik = d.jij | 0; gebied = Math.max(0, Math.min(3, d.gebied | 0));
-      cb.start({ gebied, spelers: Array.isArray(d.spelers) ? d.spelers.filter(Number.isInteger).slice(0, 4) : [ik], jij: ik });
+      ik = d.jij; lobbySpelers = spelers; gebied = Math.max(0, Math.min(3, d.gebied | 0));
+      if (d.t === 'lobby') cb.lobby(info(), !!d.toon); else cb.start({ gebied, spelers, jij: ik });
     } else if (d.t === 'S') cb.pakket(d);
     else if (d.t === 'vol') { stop(); cb.fout('Deze race zit al vol (4 spelers).'); }
   }
@@ -140,6 +145,7 @@ export function maakNet(cb, ruimteVast = '') {
   }
   function meld() {
     const s = sessie;
+    gemeld = true;
     veilig(hc, { t: 'hallo' });
     clearTimeout(timer); timer = setTimeout(() => { if (sessie === s && !gezien) kwijt(); }, 8000);
   }

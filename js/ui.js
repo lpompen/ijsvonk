@@ -24,8 +24,8 @@ export function maakUi(acties) {
   el('inst-geluid').addEventListener('click', () => acties.wissel('geluid'));
   el('inst-rustig').addEventListener('click', () => acties.wissel('rustig'));
   el('versie').textContent = `IJsvonk ${VERSIE}`;
-  // Wachtkamer van een race: de gastheer kiest het gebied.
-  const gebiedKnoppen = GEBIEDEN.map((g, i) => {
+  // Wachtkamer van een race: de gastheer kiest het gebied. Alleen de eerste vier gebieden hebben een racebaan (spec 2.2 §3).
+  const gebiedKnoppen = GEBIEDEN.slice(0, 4).map((g, i) => {
     const knop = document.createElement('button');
     knop.type = 'button'; knop.className = 'knop'; knop.textContent = g.naam;
     knop.addEventListener('click', () => acties.raceGebied(i));
@@ -136,7 +136,7 @@ export function maakUi(acties) {
       el('samen-ja').hidden = soort !== 'vraag';
     },
     wachtkamer(info) {
-      el('samen-tekst').textContent = !info.gastheer ? 'Wacht tot de gastheer start…' : info.spelers.length > 1 ? 'Kies een gebied en druk op Start' : 'Wacht op spelers op dit wifi…';
+      el('samen-tekst').textContent = !info.gastheer ? 'Wacht tot de gastheer start…' : info.spelers.length > 1 ? 'Kies een gebied en druk op Start' : 'Wacht op spelers op dit wifi… Zie je de ander niet? Zet Privédoorgifte of VPN uit.';
       el('samen-ja').hidden = true; el('samen-start').hidden = !info.gastheer;
       el('samen-spelers').hidden = el('samen-gebieden').hidden = false;
       el('samen-spelers').innerHTML = info.spelers.map(p => `<li>${speler(p)}${p === info.ik ? ' (jij)' : ''}</li>`).join('');

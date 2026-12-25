@@ -1,4 +1,4 @@
-// De zes sleeën (elk een eigen silhouet) en de rijder. Vooruit = -z, y = 0 is de sneeuw.
+// De twaalf sleeën (elk een eigen silhouet) en de rijder. Vooruit = -z, y = 0 is de sneeuw.
 import * as THREE from './vendor/three.module.js';
 import { Bouwer, rooster, blok, buis, staaf, balkTussen, sjabloon, materialen, glad, ruis } from './decor.js';
 
@@ -133,6 +133,109 @@ const VORMEN = {
     }
     c.voeg(new THREE.OctahedronGeometry(0.075, 0), { pos: [0, 0.4, -1.2], schaal: [1, 1, 1.9], kleur: A, gloei: 1.2, ruw: 0.1 });
     beugel(c, -0.3, A); zitting(c, '#1b2550');
+  },
+  // IJspijl: lange spitse naald met een pijlpunt van ijs voorop en drie veren achter.
+  ijspijl(c, g, K, A) {
+    glijders(g, { x: 0.36, krul: 0.22, voor: -0.9, kleur: A, hoogte: 0.24 });
+    c.voeg(romp({ z0: -1.3, z1: 0.9, br: t => 0.3 * min(1, 0.04 + t / 0.6) * (1 - 0.12 * glad(0.75, 1, t)), bo: t => mix(0.02, 0.15, glad(0, 0.5, t)) - 0.02 * glad(0.45, 0.6, t), on: t => mix(0.02, 0.12, glad(0, 0.45, t)), y: () => 0.33, m: 1.6, open: 0.26 }),
+      { kleur: K, ruw: 0.32, metaal: 0.12, tint: (k, p) => { if (p.z < -0.95 || (p.z > -0.25 && p.z < -0.05)) k.set(A); if (p.z > 0.7) k.set('#16324e'); } });
+    const ijs = { cel: 'ijs', ruw: 0.08, metaal: 0.1, gloei: 0.18 }, veer = { kleur: '#2f8fdc', ruw: 0.4, tint: (q, p, n, x, y, z) => { if (z > 0.3) q.set(A); } };   // witte achterrand
+    const VEER = [[0.42, 0], [-0.26, 0], [-0.42, 0.2], [-0.32, 0.27], [-0.02, 0.27]];
+    c.voeg(vin([[0.34, 0], [-0.22, 0.18], [-0.12, 0.05], [-0.2, 0]], 0.03), { pos: [0, 0.34, -1.12], ...ijs });
+    c.voeg(vin(VEER, 0.016, 0.006), { pos: [0, 0.44, 0.74], ...veer });
+    c.voeg(new THREE.TorusGeometry(0.1, 0.022, 8, 20), { pos: [0, 0.33, -0.88], schaal: [1.08, 0.64, 1], ...STAAL });
+    for (const k of [-1, 1]) {
+      c.voeg(vin([[0.34, 0], [-0.26, 0.25], [-0.14, 0.07], [-0.2, 0]], 0.03), { pos: [0, 0.33, -1.12], rot: [0, 0, -k * PI / 2], ...ijs });
+      c.voeg(vin(VEER, 0.016, 0.006), { pos: [k * 0.27, 0.36, 0.74], rot: [0, 0, -k * 1.25], ...veer });
+      c.voeg(buis([[k * 0.18, 0.34, -0.6], [k * 0.31, 0.34, 0], [k * 0.29, 0.34, 0.62]], 0.018, 14, 6), { kleur: A, ruw: 0.3 });
+    }
+    beugel(c, -0.3, A); zitting(c, '#1d3b5c');
+  },
+  // Bliksem: hoekige gele wig met zwarte flitsen op de flanken en twee gloeiende schichten achterop.
+  bliksem(c, g, K, A) {
+    glijders(g, { x: 0.42, krul: 0.28, voor: -0.94, dik: 0.04, kleur: K, hoogte: 0.24 });
+    c.voeg(romp({ z0: -1.06, z1: 0.86, br: t => mix(0.14, 0.37, glad(0, 0.42, t)), bo: t => mix(0.04, 0.14, glad(0, 0.5, t)), on: t => mix(0.06, 0.12, glad(0, 0.3, t)), y: t => 0.31 + 0.03 * t, m: 5, open: 0.26 }),
+      { kleur: K, ruw: 0.25, metaal: 0.15, tint: (k, p) => { if (p.z < -0.86 || p.z > 0.6) k.set(A); } });
+    for (const k of [-1, 1]) {
+      c.voeg(vin([[0.75, -0.02], [-0.27, 0.04], [-0.14, 0.15], [-0.56, 0.2], [-0.8, 0.5], [0.18, 0.32], [0.04, 0.21]], 0.03, 0.01), { pos: [k * 0.385, 0.2, 0.02], rot: [0, k * 0.14, -k * 0.1], kleur: A, ruw: 0.35 });
+      // schicht dwars op de rijrichting, zodat je hem ook van achteren ziet
+      c.voeg(vin([[-0.1, 0], [0, 0.28], [-0.12, 0.28], [0.04, 0.62], [0.2, 0.62], [0.1, 0.36], [0.22, 0.36]], 0.035, 0.01).rotateY(PI / 2), { pos: [k * 0.3, 0.46, 0.92], rot: [0, 0, -k * 0.3], schaal: [k, 1, 1], kleur: K, ruw: 0.2, gloei: 0.5 });
+    }
+    c.voeg(buis([[-0.36, 0.45, 0.9], [0, 0.4, 0.94], [0.36, 0.45, 0.9]], 0.035, 12, 8), { kleur: A, ruw: 0.4 });
+    neus(c, -1.1, A, 0.56); beugel(c, -0.3, A); zitting(c, '#15171c');
+  },
+  // Orka: ronde zwarte kop met witte oogvlek en buik, hoge rugvin en een liggende staartvin.
+  orka(c, g, K, A) {
+    glijders(g, { x: 0.38, krul: 0.2, voor: -0.86, kleur: A, hoogte: 0.24 });
+    const bol = (t, s) => Math.pow(sin(min(1, t * s + 0.004) * PI / 2), 0.6);
+    c.voeg(romp({ z0: -1.14, z1: 1.0, br: t => 0.38 * bol(t, 2.6) * (1 - 0.74 * glad(0.58, 1, t)), bo: t => 0.21 * bol(t, 2.4) * (1 - 0.36 * glad(0.3, 0.5, t)) * (1 - 0.5 * glad(0.72, 1, t)), on: t => 0.15 * bol(t, 2.4) * (1 - 0.55 * glad(0.6, 1, t)), y: t => 0.34 + 0.09 * glad(0.72, 1, t), m: 2.2 }),
+      { kleur: K, ruw: 0.22, metaal: 0.1, tint: (k, p) => { if (p.y < 0.3 + 0.1 * glad(0.5, 1, p.z) + 0.06 * glad(-0.7, -1.1, p.z)) k.set(A); else if (p.z > 0.56 && p.z < 0.74 && p.y > 0.42) k.set('#8a93a3'); } });
+    c.voeg(new THREE.SphereGeometry(1, 10, 8), { pos: [0, 0.43, 1.0], schaal: [0.105, 0.072, 0.09], kleur: K, ruw: 0.22 });
+    c.voeg(vin([[0.24, 0], [0.16, 0.3, 0.06, 0.56, -0.08, 0.68], [-0.16, 0.5, -0.16, 0.24, -0.22, 0]], 0.05, 0.02), { pos: [0, 0.47, 0.8], kleur: K, ruw: 0.25 });
+    for (const k of [-1, 1]) {
+      c.voeg(vin([[0.14, 0], [0.04, 0.16, -0.12, 0.34, -0.32, 0.44], [-0.24, 0.3, -0.16, 0.12, -0.12, 0]], 0.035, 0.015), { pos: [0, 0.43, 1.02], rot: [0, 0, -k * (PI / 2 - 0.12)], kleur: K, ruw: 0.25 });
+      c.voeg(vin([[0.2, 0], [-0.14, 0], [-0.3, 0.1, -0.34, 0.3, -0.22, 0.4], [-0.06, 0.42, 0.14, 0.26, 0.2, 0]], 0.035, 0.015), { pos: [k * 0.33, 0.3, -0.3], rot: [0, 0, -k * 1.95], kleur: K, ruw: 0.25 });
+      c.voeg(new THREE.SphereGeometry(1, 12, 8), { pos: [k * 0.25, 0.44, -0.74], rot: [0, k * 0.3, k * 0.5], schaal: [0.025, 0.05, 0.12], kleur: A, ruw: 0.3 });
+      c.voeg(new THREE.SphereGeometry(0.036, 10, 8), { pos: [k * 0.2, 0.385, -0.93], kleur: '#fff', ruw: 0.2 }); c.voeg(new THREE.SphereGeometry(0.022, 10, 8), { pos: [k * 0.222, 0.39, -0.95], kleur: '#0d1016', ruw: 0.05 });
+    }
+    beugel(c, -0.3, A); zitting(c, '#22262f');
+  },
+  // Draak: geschubde kop met hoorns, tanden en gloeiende neusgaten, vleermuisvleugels en een pijlstaart.
+  draak(c, g, K, A) {
+    glijders(g, { x: 0.4, krul: 0.34, voor: -0.96, kleur: A, hoogte: 0.24, punt: 0.06 });
+    const schub = { cel: 'vlek', kleur: K, ruw: 0.6 };
+    c.voeg(romp({ z0: -0.96, z1: 0.9, br: t => mix(0.15, 0.38, glad(0, 0.4, t)) * (1 - 0.6 * glad(0.7, 1, t)), bo: t => mix(0.08, 0.15, glad(0, 0.4, t)) * (1 - 0.35 * glad(0.75, 1, t)), on: t => mix(0.09, 0.12, glad(0, 0.3, t)) * (1 - 0.3 * glad(0.75, 1, t)), y: t => 0.32 + 0.03 * glad(0.75, 1, t), m: 2.4 }),
+      { ...schub, tint: (k, p) => { if (p.y < 0.26) k.set('#f1dc8c'); } });
+    c.voeg(blok(0.36, 0.2, 0.36, 0.08, 2), { pos: [0, 0.34, -1.02], ...schub });                                   // schedel
+    c.voeg(blok(0.26, 0.13, 0.3, 0.05), { pos: [0, 0.37, -1.27], ...schub });                                       // snuit
+    c.voeg(blok(0.22, 0.05, 0.3, 0.02), { pos: [0, 0.265, -1.24], rot: [0.2, 0, 0], kleur: '#f1dc8c', ruw: 0.6 });  // onderkaak
+    c.voeg(new THREE.SphereGeometry(1, 10, 8), { pos: [0, 0.345, 0.9], schaal: [0.16, 0.11, 0.1], ...schub });
+    c.voeg(buis([[0, 0.33, 0.78], [0, 0.36, 1.0], [0, 0.5, 1.17], [0, 0.7, 1.14]], 0.055, 12, 8), schub);
+    c.voeg(new THREE.OctahedronGeometry(1, 0), { pos: [0, 0.8, 1.11], rot: [-0.2, 0, 0], schaal: [0.11, 0.15, 0.035], kleur: A, ruw: 0.4, gloei: 0.15 });
+    for (const [y, z] of [[0.5, -1.0], [0.47, -0.72], [0.49, -0.6], [0.5, -0.48]]) c.voeg(staaf(0.05, 0.001, 0.13, 4), { pos: [0, y, z], schaal: [0.45, 1, 1.2], kleur: A, ruw: 0.4 });
+    for (const k of [-1, 1]) {
+      c.voeg(new THREE.SphereGeometry(0.05, 12, 8), { pos: [k * 0.15, 0.45, -1.02], kleur: '#ffe14a', gloei: 0.8, ruw: 0.15 }); c.voeg(blok(0.014, 0.07, 0.03, 0.005, 1), { pos: [k * 0.156, 0.455, -1.066], kleur: '#101010' });
+      c.voeg(new THREE.SphereGeometry(0.022, 8, 6), { pos: [k * 0.07, 0.435, -1.39], kleur: '#ff8a1c', gloei: 1.5 });
+      c.voeg(staaf(0.04, 0.003, 0.34, 7), { pos: [k * 0.13, 0.545, -0.82], rot: [PI / 2 - 0.55, 0, -k * 0.25], kleur: '#f3ead2', ruw: 0.35 });
+      for (let i = 0; i < 4; i++) c.voeg(staaf(0.018, 0.001, 0.055, 5), { pos: [k * 0.115, 0.285, -1.38 + i * 0.07], rot: [PI, 0, 0], kleur: '#fff', ruw: 0.25 });
+      c.voeg(vin([[0.3, 0], [0.22, 0.28, 0.08, 0.5, -0.14, 0.6], [-0.2, 0.46, -0.32, 0.42, -0.46, 0.42], [-0.4, 0.32, -0.46, 0.2, -0.58, 0.16], [-0.48, 0.12, -0.42, 0.06, -0.4, 0]], 0.02, 0.008), { pos: [k * 0.37, 0.42, 0.3], rot: [0, 0, -k * 0.95], kleur: A, ruw: 0.5 });
+      c.voeg(buis([[k * 0.37, 0.42, 0], [k * 0.614, 0.595, 0.1], [k * 0.777, 0.711, 0.26], [k * 0.858, 0.769, 0.44]], 0.022, 10, 6), { kleur: K, ruw: 0.5 });   // vleugelarm langs de voorrand
+    }
+    beugel(c, -0.3, A); zitting(c, '#2a3a22');
+  },
+  // Nachtvalk: zilveren haaksnavel, brede achterovergeveegde vleugels met slagpennen en een staartwaaier.
+  nachtvalk(c, g, K, A) {
+    glijders(g, { x: 0.38, krul: 0.24, voor: -0.9, kleur: A, hoogte: 0.24, punt: 0.08 });
+    const zilver = { kleur: A, cel: 'metaal', ruw: 0.25, metaal: 0.9 };
+    c.voeg(romp({ z0: -1.22, z1: 0.9, br: t => mix(0.012, 0.34, glad(0, 0.5, t)) * (1 - 0.2 * glad(0.7, 1, t)), bo: t => mix(0.012, 0.16, glad(0, 0.36, t)) - 0.03 * glad(0.36, 0.55, t), on: t => mix(0.012, 0.12, glad(0, 0.4, t)), y: t => 0.36 - 0.1 * (1 - glad(0, 0.14, t)), m: 2, open: 0.24 }),
+      { kleur: K, ruw: 0.3, metaal: 0.3, tint: (k, p) => { if (p.z < -0.98) k.set(A); if (p.z > 0.7) k.set('#140d26'); } });
+    for (const k of [-1, 1]) {
+      c.voeg(new THREE.SphereGeometry(0.035, 12, 8), { pos: [k * 0.085, 0.4, -0.86], kleur: '#ffc531', gloei: 1, ruw: 0.15 }); c.voeg(new THREE.SphereGeometry(0.018, 8, 6), { pos: [k * 0.105, 0.403, -0.885], kleur: '#0d1016', ruw: 0.05 });
+      c.voeg(blok(0.035, 0.022, 0.13, 0.008, 1), { pos: [k * 0.092, 0.44, -0.87], rot: [-0.3, 0, k * 0.45], kleur: '#140d26', ruw: 0.4 });   // wenkbrauw
+      c.voeg(vin([[0.5, 0], [-0.7, 0.56], [-0.58, 0.47], [-0.68, 0.41], [-0.48, 0.34], [-0.58, 0.28], [-0.38, 0.2], [-0.48, 0.14], [-0.3, 0.07], [-0.4, 0]], 0.025, 0.01), { pos: [k * 0.3, 0.4, 0.1], rot: [0, 0, -k * 1.42], kleur: K, ruw: 0.35, metaal: 0.2, tint: (q, p, n, x, y) => { if (y > 0.3) q.set(A); } });
+      c.voeg(buis([[k * 0.3, 0.4, -0.4], [k * 0.854, 0.484, 0.8]], 0.02, 4, 6), zilver);
+    }
+    for (const yaw of [-0.42, 0, 0.42]) c.voeg(vin([[0.1, -0.05], [0.1, 0.05], [-0.46, 0.09], [-0.56, 0], [-0.46, -0.09]], 0.02, 0.008), { pos: [0, 0.45, 0.86], rot: [-0.15, yaw, PI / 2], kleur: K, ruw: 0.35, tint: (q, p, n, x, y, z) => { if (z > 0.4) q.set(A); } });
+    beugel(c, -0.3, A); zitting(c, '#1c1430');
+  },
+  // Gouden Vonk: gouden racer met spoiler, het vonkteken op de flanken en vonken die van de ijzers spatten.
+  goudvonk(c, g, K, A) {
+    const goud = { kleur: K, ruw: 0.26, metaal: 0.3 };   // meer metaal wordt zonder omgeving olijfgroen
+    const vonk = (b, x, y, z, s, kleur) => { for (const r of [0, PI / 2]) b.voeg(new THREE.OctahedronGeometry(1, 0), { pos: [x, y, z], rot: [0, 0, r], schaal: [s * 0.22, s, s * 0.22], kleur, gloei: 1.3, ruw: 0.1 }); };
+    glijders(g, { x: 0.4, krul: 0.4, voor: -1.0, kleur: K, hoogte: 0.25 });
+    c.voeg(romp({ z0: -1.14, z1: 0.9, br: t => mix(0.05, 0.36, glad(0, 0.5, t)), bo: t => mix(0.03, 0.15, glad(0, 0.45, t)) - 0.02 * glad(0.4, 0.6, t), on: t => mix(0.04, 0.13, glad(0, 0.35, t)), y: () => 0.33, m: 3, open: 0.28 }),
+      { ...goud, tint: (k, p) => { if (p.z < -0.96) k.set(A); if (p.z > 0.7) k.set('#2a1a0c'); } });
+    c.voeg(blok(0.96, 0.035, 0.22, 0.015), { pos: [0, 0.81, 0.99], rot: [0.14, 0, 0], ...goud });                  // spoiler
+    vonk(c, 0, 0.41, -1.17, 0.13, A);
+    for (const k of [-1, 1]) {
+      for (let i = 0; i < 3; i++) vonk(g, k * (0.4 + i * 0.05), 0.1 + i * 0.13, 0.96 + i * 0.14, 0.085 - i * 0.018, i % 2 ? '#ffe9a0' : A);
+      c.voeg(staaf(0.14, 0.14, 0.02, 24), { pos: [k * 0.372, 0.37, 0.28], rot: [0, 0, PI / 2], cel: 'vonk', ruw: 0.4 });
+      c.voeg(new THREE.TorusGeometry(0.14, 0.014, 6, 24), { pos: [k * 0.372, 0.37, 0.28], rot: [0, PI / 2, 0], ...goud });
+      balkTussen(c, [k * 0.24, 0.42, 0.74], [k * 0.28, 0.8, 0.98], 0.035, DONKER);
+      c.voeg(vin([[0.16, -0.08], [0.16, 0.06], [-0.18, 0.14], [-0.18, -0.08]], 0.02, 0.008), { pos: [k * 0.49, 0.81, 0.99], kleur: A, ruw: 0.3 });
+      c.voeg(buis([[k * 0.3, 0.42, -0.6], [k * 0.36, 0.45, 0], [k * 0.35, 0.46, 0.7]], 0.02, 14, 6), { kleur: A, ruw: 0.3, gloei: 0.3 });
+    }
+    beugel(c, -0.3, A); zitting(c, '#3a2412');
   },
 };
 

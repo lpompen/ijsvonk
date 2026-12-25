@@ -33,6 +33,9 @@ export const I = Object.freeze({
   muntHoogte: 1.6, // een losse munt pluk je tot deze hoogte
   balVlucht: 0.3, // s van worp tot raak
   balVan: 0.25, balTot: 2.2, // s vooruit: bereik van de sneeuwbal
+  valStappen: 36, // 0,6 s: zo lang duurt de val in een kloof (2.2)
+  valDiepte: 7, // m: zo diep zakt de slee in die tijd
 });
 
-export const basis = (g) => I.basisSnelheid + I.snelheidPerGebied * g;
+// Vanaf gebied 4 (2.2) wordt het niet sneller meer: de vaart van gebied 3.
+export const basis = (g) => I.basisSnelheid + I.snelheidPerGebied * Math.min(g, 3);

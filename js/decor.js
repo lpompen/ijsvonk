@@ -518,8 +518,8 @@ float pijl(vec4 b, float z0, float z1, vec3 l) {
   // Nevel in de diepte van een kloof: doorschijnende lagen die traag schuiven. Kleur per gebied (uNevel), recht naar het scherm.
   const nevel = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uRuis: U.uRuis, uTijd: U.uTijd, uNevel: U.uNevel },
-    vertexShader: 'varying vec3 vP; void main() { vP = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }',
-    fragmentShader: 'varying vec3 vP; uniform sampler2D uRuis; uniform float uTijd; uniform vec3 uNevel; void main() { float n = texture2D(uRuis, vP.xz * .045 + uTijd * .006).r * .6 + texture2D(uRuis, vP.zx * .11 - uTijd * .009).a * .4; gl_FragColor = vec4(uNevel, .1 + .45 * smoothstep(.2, .8, n)); }',
+    vertexShader: 'attribute vec3 color; varying vec3 vP; varying float vDicht; void main() { vDicht = color.r; vP = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }',
+    fragmentShader: 'varying vec3 vP; varying float vDicht; uniform sampler2D uRuis; uniform float uTijd; uniform vec3 uNevel; void main() { float n = texture2D(uRuis, vP.xz * .045 + uTijd * .006).r * .6 + texture2D(uRuis, vP.zx * .11 - uTijd * .009).a * .4; gl_FragColor = vec4(uNevel, (.07 + .33 * smoothstep(.2, .8, n)) * smoothstep(0., 1., vDicht)); }',
   });
   MAT = { grond, steen, ijs, ijsDubbel, ding, dingVer, boom, boomSchaduw, stof, nevel };
   // Gedeelde materialen blijven bestaan; levelgebonden geometrie wordt per level opgeruimd.
@@ -890,7 +890,7 @@ function kloofwand(k, level, pad, H, rijen) {
     wand(rijen.length - 1, v => { const z = rijen[round(v * (rijen.length - 1))]; return [z, mid(z) + x, 0, kant]; }, kant > 0 ? 0.75 : 1);
   }
   const van = b.pos.length / 3, vlak = h => rooster(1, 1, (u, v) => { const z = mix(z0 - 2, z1 + 2, u); pad.punt(z, mid(z) + mix(k.xa - 2, k.xb + 2, v), h, p); return [p.x, p.y, p.z]; });
-  b.voeg(vlak(-12.2), { kleur: '#0c2f52' }); for (let i = van; i < b.pos.length / 3; i++) b.extra[i] = -1;
+  b.voeg(vlak(-12.2), { kleur: '#082340' }); for (let i = van; i < b.pos.length / 3; i++) b.extra[i] = -2;   // de bodem dof en donker: glanzend ijs spiegelt de lucht en leest als een grijze gestreepte plaat
   // ijspegels: aan de overkant (die zie je bij het aanrijden) en langs de zijwanden
   const pegel = (z, x, i) => {
     const lang = 0.35 + 1.5 * Math.pow(ruis(i * 3.7 + z0, x * 2.1 + z), 2.2);
@@ -903,8 +903,13 @@ function kloofwand(k, level, pad, H, rijen) {
   }
   const ijs = new THREE.Mesh(b.klaar(), materialen().ijsDubbel);
   if (!k.echt) return [ijs];           // de sierkloof achter een schans van 2.1 blijft zoals hij was
-  // nevel: drie doorschijnende lagen in de diepte; het ijs zakt erin weg
-  const n = new Bouwer(); for (const h of [-4.2, -7, -10]) n.voeg(vlak(h));
+  // nevel: drie doorschijnende lagen in de diepte; het ijs zakt erin weg. Naar de wanden toe dunt hij uit (kleur = dichtheid:
+  // 0 op de rand, 1 vanaf een paar meter uit de wand), zodat het geen plaat met een scherpe rand is. De bovenste laag ligt
+  // boven het punt waar een vallende slee uitkomt (I.valDiepte): die zakt erin weg in plaats van erop te blijven liggen.
+  const ring = (a, c, t) => { const in1 = 2 + min(3.5, 0.3 * (c - a - 4)); return t < 0.2 ? a : t > 0.8 ? c : t < 0.5 ? a + in1 : c - in1; };
+  const laag = h => rooster(3, 3, (u, v) => { const z = ring(z0 - 2, z1 + 2, u); pad.punt(z, mid(z) + ring(k.xa - 2, k.xb + 2, v), h, p); return [p.x, p.y, p.z]; });
+  const n = new Bouwer(); let punt = 0;   // 4 x 4 punten per laag: alleen de binnenste vier zijn dicht
+  for (const h of [-4.6, -7.8, -11]) n.voeg(laag(h), { tint: kl => { const i = punt++ % 16; kl.setScalar(i % 4 % 3 && floor(i / 4) % 3 ? 1 : 0); } });
   const nevel = new THREE.Mesh(n.klaar(), materialen().nevel); nevel.renderOrder = 1;
   return [ijs, nevel];
 }
@@ -1451,17 +1456,18 @@ export function maakWereld(level) {
   // wegwijzers: een portaal met pijlen boven de vrije lijnen en kruisen boven de dichte; bij een smalle schans ruim voor de aanloop
   // 2.2: ook een kloof met een brug (pijl boven de bruglijn) en een sprongkloof (portaal met springborden waar de afzet begint)
   const stuur = level.objecten.filter(o => o.s || o.soort === 'blok' || o.lijn !== undefined && o.soort === 'schans' || o.soort === 'kloof' && o.brug !== undefined), borden = stuur.filter(o => !o.dier);
-  const sprongen = kloven.filter(k => k.sprong).map(k => k.o);
+  // ook de kloof achter een brede schans krijgt zijn bord (spec 2.2 §4): springborden boven de aanloop; wie daar drukt, maakt een salto
+  const sprongen = kloven.filter(k => k.sprong).map(k => k.o), springbord = [...sprongen, ...kloven.filter(k => k.echt && !k.o).map(k => schansen.find(o => o.z === k.z0 && !o.route && o.lijn === undefined)).filter(Boolean)];
   const bordZ = o => o.z - (o.soort === 'schans' ? I.schansAanloop + 2.5 : o.soort === 'kloof' ? (o.brug === undefined ? afzet(level, o) : 2) : 1.5);
   const wijzer = { ver: 180 };       // in een splitsing staan er op beide routes portalen: iets later in beeld
   // route in elk item: het beeld laat de portalen van de andere route weg zodra er gekozen is (spec 2.0 §6)
   const bordOp = (o, x, h) => ({ ...zet(bordZ(o), mid(o) + x, h, { vlak: false }), route: o.route || 0 });
   const vrij = o => (o.s ? [o.s] : o.soort === 'kloof' ? [o.brug] : o.lijn !== undefined ? [o.lijn] : [-1, 0, 1].filter(l => !o.lijnen.includes(l)));
   const wijzers = [
-    strooien(vorm('portaal'), mat.ding, [...borden, ...sprongen].sort((a, b) => a.z - b.z).map(o => bordOp(o, 0, 0)), { ...dingen, schaduw: 0, ...wijzer }),
+    strooien(vorm('portaal'), mat.ding, [...borden, ...springbord].sort((a, b) => a.z - b.z).map(o => bordOp(o, 0, 0)), { ...dingen, schaduw: 0, ...wijzer }),
     strooien(vorm('bordPijl'), mat.ding, borden.flatMap(o => vrij(o).map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
     strooien(vorm('bordKruis'), mat.ding, borden.flatMap(o => [-1, 0, 1].filter(l => !vrij(o).includes(l)).map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
-    strooien(vorm('bordSpring'), mat.ding, sprongen.flatMap(o => [-1, 0, 1].map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
+    strooien(vorm('bordSpring'), mat.ding, springbord.flatMap(o => [-1, 0, 1].map(l => bordOp(o, l * I.lijn, 5.3))), { ...voorbij, ...wijzer }),
   ].filter(Boolean);
   for (const o of balken) for (const k of [-1, 1]) lamp(o.z, mid(o) + k * 4.82, 1.18, '#ff8a2a', 0.8);
 

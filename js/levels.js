@@ -25,24 +25,27 @@ const ZAAD = [
   1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020,
   1021, 1022, 1023, 1024, 1025, 4026, 1027, 1028, 1029, 1030,
   1031, 1032, 1033, 1034, 1035, 1036, 1037, 1038, 1039, 1040,
-  1041, 1042, 1243, 1044, 1045, 1046, 1047, 1048, 1949, 2850,
-  1051, 1052, 1053, 1054, 1055, 1056, 1057, 1058, 1059, 2160,
-  1061, 1062, 1063, 1064, 1065, 1066, 1067, 1068, 1369, 1070,
-  1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080,
-  1081, 1682, 1283, 2284, 2185, 1686, 1487, 4488, 2389, 2790,
-  1091, 1092, 1093, 1094, 1095, 1696, 1097, 1098, 1099, 1800,
+  10941, 12242, 11543, 2644, 6245, 1946, 1747, 3048, 10649, 4950,
+  5251, 8852, 6453, 6454, 4655, 12656, 2757, 3958, 7259, 41260,
+  4361, 7762, 9063, 1364, 5065, 6066, 1767, 12768, 5069, 7270,
+  9571, 12872, 4773, 8474, 7475, 1276, 10377, 4578, 5079, 7880,
+  2181, 8482, 3283, 6884, 12285, 7386, 8387, 11388, 5889, 5690,
+  3491, 14892, 68193, 4794, 2595, 14296, 18097, 7698, 11799, 5400,
 ];
 
-// Kloven per baan, 41 tot en met 100 (spec 2.2 §3); de volgorde op de baan komt uit het zaad.
+// Kloven per baan, 41 tot en met 100 (spec 2.2 §3), in de volgorde waarin ze op de baan liggen: geen twee banen met dezelfde
+// reeks. Alleen gebied 4 kan dat niet (twee soorten, één of twee kloven: zes reeksen); daar verschillen de buren.
+// De kloven van de gewone baan liggen in deze volgorde; waar de kloof op een route ertussen valt, hangt van het zaad af
+// (tests/levels.test.js houdt tabel en baan gelijk).
 // s sprongkloof · b brede kloof met brug · x schanskloof (brede schans) · n schanskloof (smalle schans, één lijn)
 // d dubbele sprongkloof · z zigzagbruggen · r sprongkloof op een route · R brug op een route
-const KLOVEN = [
+export const KLOVEN = [
   's', 'ss', 's', 'b', 'sb', 'b', 'bs', 's', 'bb', 'sb',
-  'xs', 'bx', 'sb', 'xb', 'ns', 'bn', 'sx', 'nb', 'bs', 'xn',
+  'xs', 'bx', 'sx', 'xb', 'ns', 'bn', 'sn', 'nb', 'nx', 'xn',
   'ds', 'rb', 'xd', 'Rsx', 'db', 'nr', 'bxs', 'Rx', 'snb', 'rdb',
   'zs', 'dz', 'xrz', 'zn', 'Rd', 'zxs', 'nbz', 'rzs', 'zbx', 'dzn',
   'szx', 'dRn', 'zrs', 'ndz', 'bsn', 'Rzs', 'dnb', 'xsb', 'rdz', 'zsn',
-  'szx', 'zrnd', 'nsz', 'Rzsx', 'zdn', 'szrx', 'xbRs', 'dzxr', 'sRzn', 'zdrn',
+  'xsz', 'nsz', 'xbRs', 'Rzsx', 'szrx', 'sRzn', 'zdn', 'dzxr', 'zrnd', 'zdrn', // de dubbele kloof weegt het zwaarst: die komt het laatst
 ];
 // Richtwaarden van baan 41 naar baan 100 (spec 2.2 §2). Hiermee en met ZAAD stel je zwaarte en ritduur bij (tests/kind.js, tests/bot.js).
 const RITME = { D: [1.55, 1.3], kort: [1.15, 1.05], lang: [1.5, 1.4] }; // s tussenruimte
@@ -130,7 +133,7 @@ function maakBaan(n, race) {
   const b = basis(g);
   // 2.2: baan 41-100. t loopt van 0 (baan 41) naar 1 (baan 100): de zwaarte stijgt geleidelijk, de vaart niet (spec 2.2 §2).
   const nieuw = n > 40, t = (n - 41) / 59, plan = nieuw ? [...KLOVEN[n - 41]] : [];
-  const opRouteKloof = plan.find((s) => s === 'r' || s === 'R'), schansKloven = plan.filter((s) => s === 'x' || s === 'n').length;
+  const opRouteKloof = plan.find((s) => s === 'r' || s === 'R'), opBaan = plan.filter((s) => s !== opRouteKloof), schansKloven = plan.filter((s) => s === 'x' || s === 'n').length;
   const munten = nieuw ? 8 + Math.floor((g - 4) / 2) + (r >= 5) : 3 + g + 1 + (g >= 2) + (r >= 5); // M(n) ligt vast: opgeslagen records hangen eraan
   const balken0 = g < 2 ? 1 : 2, balken = maal(balken0);
   const K = nieuw ? 3 + (g >= 8 && r % 5 === 4) : maal(n === 1 ? 0 : g === 0 ? 1 : g === 1 ? 2 : 2 + (r >= 5)); // splitsingen
@@ -144,7 +147,8 @@ function maakBaan(n, race) {
   // vanaf baan 4 brengt elke slagboom zijn eigen blok mee
   const stuur = nieuw ? STUUR[g - 4] + (r === 9) : maal(stuurAantal(n, g, r)) - (n < 4 ? 0 : balken);
   // 2.2: meer dieren dan blokken. Een kind mist een blok veel vaker dan een dier, en de kloven maken het al zwaarder.
-  const dieren = Math.ceil(stuur * (nieuw ? 0.6 : 0.5)), wagens = n < 4 ? 0 : Math.floor((stuur - dieren) / 2);
+  // Er blijft altijd plek voor één ijswagen en één blok: op elke nieuwe baan komt elke soort stuurwerk voor.
+  const dieren = nieuw ? Math.min(Math.ceil(stuur * 0.6), stuur - 2) : Math.ceil(stuur * 0.5), wagens = n < 4 ? 0 : Math.floor((stuur - dieren) / 2);
   const onderweg = nieuw ? TURBOS[g - 4] : maal(Math.min(2, Math.floor((n - 1) / 8))); // turbostroken vóór de eindsprint
   const na = g ? 2.7 : 3.2; // s gewone vaart tussen een turbostrook en het volgende object
 
@@ -163,7 +167,7 @@ function maakBaan(n, race) {
     ...over('wagen', wagens),
     ...over('dier', dieren),
     ...Array(onderweg).fill('turbo'),
-    ...plan.filter((s) => s !== opRouteKloof).map((s) => `k${s}`), // de kloven van de gewone baan
+    ...opBaan.map((s) => `k${s}`), // de kloven van de gewone baan
   ];
   let rij;
   do {
@@ -172,6 +176,7 @@ function maakBaan(n, race) {
       [rest[i], rest[j]] = [rest[j], rest[i]];
     }
     rij = [...kop, ...rest];
+    if (nieuw) { let j = 0; rij = rij.map((s) => (isKloof(s) ? `k${opBaan[j++]}` : s)); } // 2.2: de kloven in de volgorde van de tabel
   } while (n > 1 && ((!race && drieOpRij(rij)) || turboFout(rij) || (nieuw && kloofFout(rij, g)))); // een lange racerij heeft bijna altijd wel drie dezelfde achter elkaar
 
   // Ritme: een eigen rij factoren per baan. 2.2: de tussenruimtes krimpen met t, `lang` nooit onder 1,4 s.
@@ -273,9 +278,11 @@ function maakBaan(n, race) {
       L.z = z + lengte;
     };
     if (soort === 'ks' || soort === 'kd') {
-      // Sprongkloof; dubbel: landen en meteen weer springen (één sprong haalt ze niet allebei). Op een route hooguit 9 m:
-      // op een vlak stuk is de sprong korter. Tussen de twee van een dubbele ligt de rust die na elke kloof geldt (K2).
-      const lengte = route ? Math.min(sprongLang, 9) : sprongLang, tussen = (g >= 8 ? 0.72 : 0.92) * b;
+      // Sprongkloof; dubbel: landen en meteen weer springen (één sprong haalt ze niet allebei). Op een route hooguit 8,5 m:
+      // op een vlak stuk is de sprong korter, en ook bij de zwakste trek blijft het venster dan 0,4 s (K6).
+      // Tussen de twee van een dubbele 0,92 s, in elk gebied: wie zo laat mogelijk over de eerste springt, landt vlak voor
+      // de tweede en heeft daar met de springbuffer nog ruim 0,4 s (K6, tests/eerlijk.js tweedeVenster). Korter is een val.
+      const lengte = route ? Math.min(sprongLang, 8.5) : sprongLang, tussen = 0.92 * b;
       // Combinatie (gebied 8 en 9, gewone baan): staat er een dier of blok vlak voor, dan komt de kloof er kort achter.
       const z = begin(0, g >= 8 && !route && (L.vorige === 'dier' || L.vorige === 'blok')), tweede = z + lengte + tussen;
       if (rijd(soort === 'kd' ? tweede + lengte : z + lengte, 0.7 + rust, route) > eind) return false;

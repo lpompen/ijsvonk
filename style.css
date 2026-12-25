@@ -73,6 +73,7 @@ h1 { font-size: 9.6rem; } h2 { font-size: 5.6rem; }
 #hint { position: absolute; z-index: 2; left: 50%; top: 14rem; transform: translateX(-50%) skewX(-8deg); padding: .8rem 3.2rem 1rem; font-size: 5.2rem; font-weight: 800; font-style: italic; white-space: nowrap;
   color: var(--nacht); background: var(--vuur); pointer-events: none; }
 #hint:empty { display: none; }
+#hint:not(:empty) ~ #roep { visibility: hidden; } /* een wenk gaat voor: geen uitroep eroverheen */
 #roep { position: absolute; z-index: 2; left: 50%; top: 9.6rem; width: 60rem; margin-left: -30rem; text-align: center; font-size: 6.4rem; font-weight: 800; font-style: italic; color: var(--ijs);
   text-shadow: 0 .4rem 0 var(--nacht), .3rem 0 0 var(--nacht), -.3rem 0 0 var(--nacht), 0 -.3rem 0 var(--nacht); opacity: 0; pointer-events: none; }
 
@@ -138,6 +139,7 @@ h1 { font-size: 9.6rem; } h2 { font-size: 5.6rem; }
 .spelers li.ik { outline: .4rem solid var(--vuur); outline-offset: -.4rem; }
 .spelers b { font-variant-numeric: tabular-nums; }
 .stip { flex: none; width: 3rem; height: 3rem; margin-right: 1.2rem; border: .4rem solid var(--ijs); transform: skewX(-12deg); }
+#samen-tekst { max-width: 62rem; margin: 0; } /* de lange wachttekst breekt in het paneel en trekt het niet schermbreed */
 #samen-gebieden { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
 #samen-gebieden .knop { min-height: 7.2rem; font-size: 2.8rem; white-space: nowrap; }
 #samen-gebieden .knop[aria-pressed=true] { background: linear-gradient(var(--vuur) calc(100% - .8rem), #b9480a 0); }

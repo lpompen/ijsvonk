@@ -154,7 +154,7 @@ export function maakNet(cb, ruimteVast = '') {
     zoek, maak, meld, stop, info,
     get actief() { return peers.length > 0; },
     get gastheer() { return gastheer; },
-    zetGebied(g) { if (!gastheer) return; gebied = g; lobbyNaarAllen(); cb.lobby(info(), false); },
+    zetGebied(g) { if (!gastheer) return; gebied = Math.max(0, Math.min(3, g | 0)); lobbyNaarAllen(); cb.lobby(info(), false); },
     naarLobby() { if (!gastheer) return; lobbyNaarAllen(true); cb.lobby(info(), true); },
     // Gastheer: de gast op deze plek laat niets meer horen (tabblad dicht, toestel in slaap): uit de race en de wachtkamer.
     weg(plek) { for (const [p, c] of [...gasten]) if (kamer.plekVan(p) === plek) { gastWeg(c); try { c.close(); } catch { /* al weg */ } } },
